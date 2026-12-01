@@ -1,5 +1,5 @@
 use crate::tests::Cfg;
-use crate::GenMap;
+use crate::{GenMap, Key};
 use std::vec::Vec;
 
 #[test]

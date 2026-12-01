@@ -3,9 +3,9 @@
 
 use crate::tests::{key_from_parts, Bomb, DropTracker};
 use crate::{
-    FullError, GenMap, GenMapConfig, InsertError, InsertWithError, KeepLen, MapConfig, MapSlot,
-    NewerWins, Packed, SecondaryInsertError, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot,
-    Split,
+    FullError, GenMap, GenMapConfig, InsertError, InsertWithError, KeepLen, Key, MapConfig,
+    MapSlot, NewerWins, PackedKey, SecondaryInsertError, SecondaryMap, SecondaryMapConfig,
+    SecondaryMapSlot, SplitKey,
 };
 use arrayvec::ArrayVec;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -15,7 +15,7 @@ use std::vec::Vec;
 struct Four;
 
 impl MapConfig for Four {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 impl<T> GenMapConfig<T> for Four {
@@ -34,7 +34,7 @@ impl<T> SecondaryMapConfig<T> for Four {
 struct Sixteen;
 
 impl MapConfig for Sixteen {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 impl<T> GenMapConfig<T> for Sixteen {
@@ -191,13 +191,13 @@ fn a_secondary_map_in_an_array_vec_holds_the_first_four_indices() {
     let mut map = SecondaryMap::<u32, Four>::new_with_config();
     assert_eq!(map.capacity(), 4);
     for i in 0..4 {
-        let key = key_from_parts::<Split<u8, u8>>(i, 1);
+        let key = key_from_parts::<SplitKey<u8, u8>>(i, 1);
         assert_eq!(map.insert(key, u32::from(i)), None);
     }
     assert_eq!(map.slots_len(), 4);
 
     // The fifth index does not fit, and the map stays as it was.
-    let fifth = key_from_parts::<Split<u8, u8>>(4, 1);
+    let fifth = key_from_parts::<SplitKey<u8, u8>>(4, 1);
     assert!(matches!(
         map.try_insert(fifth, 4),
         Err(SecondaryInsertError::StorageFull(4, _))
@@ -223,7 +223,7 @@ fn a_secondary_map_in_an_array_vec_holds_the_first_four_indices() {
 #[test]
 fn a_secondary_map_in_an_array_vec_adds_no_slots_for_an_index_that_does_not_fit() {
     let mut map = SecondaryMap::<u32, Four>::new_with_config();
-    let far = key_from_parts::<Split<u8, u8>>(200, 1);
+    let far = key_from_parts::<SplitKey<u8, u8>>(200, 1);
     assert!(matches!(
         map.try_insert(far, 1),
         Err(SecondaryInsertError::StorageFull(1, _))
@@ -231,7 +231,7 @@ fn a_secondary_map_in_an_array_vec_adds_no_slots_for_an_index_that_does_not_fit(
     assert_eq!(map.slots_len(), 0);
 
     // The storage still has room for all four slots.
-    let last = key_from_parts::<Split<u8, u8>>(3, 1);
+    let last = key_from_parts::<SplitKey<u8, u8>>(3, 1);
     assert_eq!(map.insert(last, 3), None);
     assert_eq!(map.slots_len(), 4);
     assert_eq!(map[last], 3);

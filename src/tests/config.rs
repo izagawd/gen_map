@@ -3,7 +3,7 @@
 use crate::{
     DenseGenMap, DenseGenMapConfig, DenseMapSlot, DenseSecondaryMap, DenseSecondaryMapConfig,
     DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, MapConfig, MapKey, MapSlot, NewerWins,
-    PairVec, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Split,
+    PairVec, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SplitKey,
 };
 use std::vec::Vec;
 
@@ -19,7 +19,7 @@ impl Component for Position {}
 struct Components;
 
 impl MapConfig for Components {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T: Component> GenMapConfig<T> for Components {
@@ -83,7 +83,7 @@ fn a_config_can_bound_the_value_type_of_a_sparse_secondary_map() {
 struct OnlyU32;
 
 impl MapConfig for OnlyU32 {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl GenMapConfig<u32> for OnlyU32 {

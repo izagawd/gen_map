@@ -1,4 +1,3 @@
-use crate::config::KeyConfig;
 use crate::key::Key;
 #[cfg(feature = "alloc")]
 use alloc::alloc::handle_alloc_error;
@@ -289,9 +288,9 @@ impl fmt::Display for GetDisjointMutError {
 /// Returns [`GetDisjointMutError::InvalidKey`] if the map has no value for one
 /// of the keys, and [`GetDisjointMutError::OverlappingKeys`] if two of the keys
 /// have the same index.
-pub(crate) fn check_disjoint_keys<K: KeyConfig>(
-    keys: &[Key<K>],
-    mut has_value: impl FnMut(Key<K>) -> bool,
+pub(crate) fn check_disjoint_keys<K: Key>(
+    keys: &[K],
+    mut has_value: impl FnMut(K) -> bool,
 ) -> Result<(), GetDisjointMutError> {
     for (i, key) in keys.iter().enumerate() {
         if !has_value(*key) {

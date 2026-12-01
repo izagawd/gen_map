@@ -1,13 +1,13 @@
 #[cfg(feature = "alloc")]
 use crate::config::DefaultMapConfig;
-use crate::config::{GenMapConfig, KeyConfig, MapConfig};
+use crate::config::{GenMapConfig, MapConfig};
 use crate::error::{
     check_disjoint_idxs, check_disjoint_keys, FullError, GetDisjointMutAtError,
     GetDisjointMutError, InsertError, InsertWithError, WithStorageError,
 };
 use crate::key::parity::{Even, Odd};
 use crate::key::piece::KeyPiece;
-use crate::key::Key;
+use crate::key::{Key, PlainIdx};
 use crate::len::sealed::Counter;
 use crate::len::{KeepLen, Len};
 use crate::parity_union::{Parity, ParityMut, ParityRef, ParityUnion};
@@ -18,17 +18,14 @@ use core::iter::{Enumerate, FusedIterator};
 use core::mem::DropGuard;
 use core::ops::{Index, IndexMut};
 
-/// The key config that a map config `C` picks for its keys.
-pub type MapKeyConfig<C> = <C as MapConfig>::KeyConfig;
-
 /// The type of the keys that a map with config `C` works with.
-pub type MapKey<C> = Key<MapKeyConfig<C>>;
+pub type MapKey<C> = <C as MapConfig>::Key;
 
 /// The index type of the keys that a map with config `C` works with.
-pub type MapIdx<C> = <MapKeyConfig<C> as KeyConfig>::Idx;
+pub type MapIdx<C> = <MapKey<C> as Key>::Idx;
 
 /// The generation type of the keys that a map with config `C` works with.
-pub type MapGen<C> = <MapKeyConfig<C> as KeyConfig>::Gen;
+pub type MapGen<C> = <MapKey<C> as Key>::Gen;
 
 /// Shorter aliases for [`MapIdx`] and [`MapGen`] inside the crate.
 pub(crate) type Idx<C> = MapIdx<C>;
@@ -57,16 +54,11 @@ pub type MapSlot<T, C> = Slot<MapGen<C>, T, MapIdx<C>>;
 /// `idx` must be the position of a slot in the storage, and `generation`
 /// must be the generation of that slot while it holds a value.
 #[inline]
-pub(crate) unsafe fn slot_key<C: MapConfig>(
-    idx: Idx<C>,
-    generation: Odd<Gen<C>>,
-) -> Key<MapKeyConfig<C>> {
+pub(crate) unsafe fn slot_key<C: MapConfig>(idx: Idx<C>, generation: Odd<Gen<C>>) -> MapKey<C> {
     // SAFETY: the map never lets a slot's position, or the generation of a
-    // slot that holds a value, grow past what the key config holds. The largest
-    // index a key config can hold is below the largest value of the index type.
-    Key::from_repr(unsafe {
-        <MapKeyConfig<C> as KeyConfig>::pack_unchecked(idx.into_non_max_unchecked(), generation)
-    })
+    // slot that holds a value, grow past what a key can hold. The largest index
+    // a key can hold is below the largest value of the index type.
+    unsafe { <MapKey<C> as Key>::pack_unchecked(idx.into_non_max_unchecked(), generation) }
 }
 
 /// Converts a position in the backing storage to `Idx<C>`.
@@ -119,7 +111,7 @@ type LenCount<T, C> = <<C as GenMapConfig<T>>::Len as Len>::Count<Idx<C>>;
 /// each value in the `NonMax` form of that type.
 #[inline]
 pub(crate) fn max_slot_idx<C: MapConfig>() -> Idx<C> {
-    Idx::<C>::from_non_max(<MapKeyConfig<C> as KeyConfig>::max_idx())
+    Idx::<C>::from_non_max(<MapKey<C> as Key>::max_idx())
 }
 
 /// The largest value of the index type, which no slot ever has as its index.
@@ -192,7 +184,7 @@ pub(crate) unsafe fn size_hint<I: KeyPiece, L: Counter<I>>(
 /// largest one a key of `C` can hold, which is when a slot retires or wraps.
 #[inline]
 fn next_generation<C: MapConfig>(generation: Odd<Gen<C>>) -> Option<Even<Gen<C>>> {
-    if generation == <MapKeyConfig<C> as KeyConfig>::max_generation() {
+    if generation == <MapKey<C> as Key>::max_generation() {
         None
     } else {
         Some(generation.wrapping_next())
@@ -204,10 +196,9 @@ fn next_generation<C: MapConfig>(generation: Odd<Gen<C>>) -> Option<Even<Gen<C>>
 /// is the largest value of the generation type. It is even, so no key matches
 /// the slot.
 ///
-/// With a [`Packed`](crate::Packed) key config, this generation can be one
-/// past the largest generation a key can hold. That does no harm, because a
-/// detached slot is never on the free list, so its generation never goes into
-/// a key.
+/// With a [`PackedKey`](crate::PackedKey), this generation can be one past the
+/// largest generation a key can hold. That does no harm, because a detached
+/// slot is never on the free list, so its generation never goes into a key.
 #[inline]
 pub(crate) fn detached_generation<C: MapConfig>(generation: Odd<Gen<C>>) -> Even<Gen<C>> {
     generation.wrapping_next()
@@ -225,7 +216,7 @@ pub(crate) fn detached_generation<C: MapConfig>(generation: Odd<Gen<C>>) -> Even
 #[inline]
 pub(crate) fn detached_slot<V, C: MapConfig>(
     slots: &mut [MapSlot<V, C>],
-    key: Key<MapKeyConfig<C>>,
+    key: MapKey<C>,
 ) -> Option<&mut MapSlot<V, C>> {
     key.plain_idx()
         .into_usize()
@@ -274,16 +265,13 @@ struct Target<C: MapConfig> {
 impl<C: MapConfig> Target<C> {
     /// The key that points at this target.
     #[inline]
-    fn key(&self) -> Key<MapKeyConfig<C>> {
+    fn key(&self) -> MapKey<C> {
         // SAFETY: a `Target` only ever comes from `next_target`, which picks an
         // index and a generation that a key can hold. A key never holds the
         // largest value of the index type.
-        Key::from_repr(unsafe {
-            <MapKeyConfig<C> as KeyConfig>::pack_unchecked(
-                self.idx.into_non_max_unchecked(),
-                self.generation,
-            )
-        })
+        unsafe {
+            <MapKey<C> as Key>::pack_unchecked(self.idx.into_non_max_unchecked(), self.generation)
+        }
     }
 }
 
@@ -317,21 +305,24 @@ impl<'a, T, C: GenMapConfig<T>> VacantEntry<'a, T, C> {
     /// The key the value will get. It matches nothing until
     /// [`insert`](Self::insert) is called.
     #[inline]
-    pub fn key(&self) -> Key<MapKeyConfig<C>> {
+    pub fn key(&self) -> MapKey<C> {
         self.target.key()
     }
 
     /// Puts `value` in the slot and returns its key, the same one
     /// [`key`](Self::key) returns.
     #[inline(always)]
-    pub fn insert(self, value: T) -> Key<MapKeyConfig<C>> {
+    pub fn insert(self, value: T) -> MapKey<C> {
         // SAFETY: `target` came from `next_target`, and this entry has held
         // `&mut` on the map since, so nothing has touched it.
         unsafe { self.map.fill(self.target, value) }
     }
 }
 
-impl<T, C: GenMapConfig<T>> fmt::Debug for VacantEntry<'_, T, C> {
+impl<T, C: GenMapConfig<T>> fmt::Debug for VacantEntry<'_, T, C>
+where
+    MapKey<C>: fmt::Debug,
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("VacantEntry")
             .field("key", &self.key())
@@ -471,12 +462,12 @@ where
     /// Creates an empty map with config `C`.
     ///
     /// ```
-    /// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+    /// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
     ///
     /// struct Wide;
     ///
     /// impl MapConfig for Wide {
-    ///     type KeyConfig = Split<u64, u64>;
+    ///     type Key = SplitKey<u64, u64>;
     /// }
     ///
     /// impl<T> GenMapConfig<T> for Wide {
@@ -508,13 +499,13 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+    /// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
     ///
     /// /// Maps with this config keep their slots in a `Vec`.
     /// struct VecSlots;
     ///
     /// impl MapConfig for VecSlots {
-    ///     type KeyConfig = Split<u32, u32>;
+    ///     type Key = SplitKey<u32, u32>;
     /// }
     ///
     /// impl<T> GenMapConfig<T> for VecSlots {
@@ -599,13 +590,13 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
 
     /// Returns `true` if the map has a value for `key`.
     #[inline]
-    pub fn contains_key(&self, key: Key<MapKeyConfig<C>>) -> bool {
+    pub fn contains_key(&self, key: MapKey<C>) -> bool {
         self.get(key).is_some()
     }
 
     /// Returns a reference to the value corresponding to `key`.
     #[inline]
-    pub fn get(&self, key: Key<MapKeyConfig<C>>) -> Option<&T> {
+    pub fn get(&self, key: MapKey<C>) -> Option<&T> {
         self.slots
             .as_slice()
             .get(key.plain_idx().into_usize()?)?
@@ -614,7 +605,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
 
     /// Returns a mutable reference to the value corresponding to `key`.
     #[inline]
-    pub fn get_mut(&mut self, key: Key<MapKeyConfig<C>>) -> Option<&mut T> {
+    pub fn get_mut(&mut self, key: MapKey<C>) -> Option<&mut T> {
         self.slots
             .as_mut_slice()
             .get_mut(key.plain_idx().into_usize()?)?
@@ -630,7 +621,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// The map must have a value for `key`, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for it.
     #[inline]
-    pub unsafe fn get_unchecked(&self, key: Key<MapKeyConfig<C>>) -> &T {
+    pub unsafe fn get_unchecked(&self, key: MapKey<C>) -> &T {
         debug_assert!(self.contains_key(key));
         // SAFETY: the caller promises the map has a value for `key`, so its
         // index is the position of a slot in bounds, and that slot's
@@ -652,7 +643,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// The map must have a value for `key`, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for it.
     #[inline]
-    pub unsafe fn get_unchecked_mut(&mut self, key: Key<MapKeyConfig<C>>) -> &mut T {
+    pub unsafe fn get_unchecked_mut(&mut self, key: MapKey<C>) -> &mut T {
         debug_assert!(self.contains_key(key));
         // SAFETY: the same as in `get_unchecked`.
         unsafe {
@@ -667,7 +658,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// is no slot at `idx` or the slot holds no value. A slot holds no value
     /// while it is vacant, detached or retired.
     #[inline]
-    pub fn key_at(&self, idx: MapIdx<C>) -> Option<Key<MapKeyConfig<C>>> {
+    pub fn key_at(&self, idx: MapIdx<C>) -> Option<MapKey<C>> {
         match self.slots.as_slice().get(idx.into_usize()?)?.as_parity() {
             // SAFETY: `idx` is the slot's position.
             ParityRef::Odd(&generation, _) => Some(unsafe { slot_key::<C>(idx, generation) }),
@@ -687,7 +678,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// [`Odd`](crate::Odd), so building a key from that generation is
     /// undefined behavior.
     #[inline]
-    pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> Key<MapKeyConfig<C>> {
+    pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> MapKey<C> {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the caller promises a slot at `idx` that holds a value, so
         // `idx` is the position of a slot in bounds, and that slot's
@@ -702,7 +693,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// `None` if there is no slot at `idx` or the slot holds no value. A slot
     /// holds no value while it is vacant, detached or retired.
     #[inline]
-    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &T)> {
+    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(MapKey<C>, &T)> {
         match self.slots.as_slice().get(idx.into_usize()?)?.as_parity() {
             ParityRef::Odd(&generation, value) => {
                 // SAFETY: `idx` is the slot's position.
@@ -716,7 +707,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// `idx`, or `None` if there is no slot at `idx` or the slot holds no
     /// value. See [`get_at`](Self::get_at).
     #[inline]
-    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &mut T)> {
+    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(MapKey<C>, &mut T)> {
         match self
             .slots
             .as_mut_slice()
@@ -742,7 +733,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// read as if it held a value and the key gets built using an even
     /// generation, both of which are undefined behavior.
     #[inline]
-    pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (Key<MapKeyConfig<C>>, &T) {
+    pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (MapKey<C>, &T) {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the same as in `key_at_unchecked`.
         unsafe {
@@ -763,10 +754,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// The rules are the same as for
     /// [`get_at_unchecked`](Self::get_at_unchecked).
     #[inline]
-    pub unsafe fn get_at_unchecked_mut(
-        &mut self,
-        idx: MapIdx<C>,
-    ) -> (Key<MapKeyConfig<C>>, &mut T) {
+    pub unsafe fn get_at_unchecked_mut(&mut self, idx: MapIdx<C>) -> (MapKey<C>, &mut T) {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the same as in `key_at_unchecked`.
         unsafe {
@@ -833,7 +821,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::{GenMap, GetDisjointMutAtError};
+    /// use gen_map::{GenMap, GetDisjointMutAtError, Key};
     ///
     /// let mut map = GenMap::new();
     /// let a = map.insert(1);
@@ -855,7 +843,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     pub fn get_disjoint_mut_at<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> Result<[(Key<MapKeyConfig<C>>, &mut T); N], GetDisjointMutAtError> {
+    ) -> Result<[(MapKey<C>, &mut T); N], GetDisjointMutAtError> {
         check_disjoint_idxs(&idxs, |idx| self.key_at(*idx).is_some())?;
         // SAFETY: every index was just found to point at an occupied slot,
         // and every index is distinct.
@@ -875,7 +863,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     pub unsafe fn get_disjoint_mut_at_unchecked<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> [(Key<MapKeyConfig<C>>, &mut T); N] {
+    ) -> [(MapKey<C>, &mut T); N] {
         debug_assert!(check_disjoint_idxs(&idxs, |idx| self.key_at(*idx).is_some()).is_ok());
         let slots = self.slots.as_mut_slice().as_mut_ptr();
         idxs.map(|idx| {
@@ -925,7 +913,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     #[inline]
     pub fn get_disjoint_mut<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> Result<[&mut T; N], GetDisjointMutError> {
         check_disjoint_keys(&keys, |key| self.contains_key(key))?;
         // SAFETY: every key was just found to have a value, and every index
@@ -948,7 +936,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     #[inline]
     pub unsafe fn get_disjoint_mut_unchecked<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> [&mut T; N] {
         debug_assert!(check_disjoint_keys(&keys, |key| self.contains_key(key)).is_ok());
         let slots = self.slots.as_mut_slice().as_mut_ptr();
@@ -969,7 +957,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// either its keys have no index left for a new slot or the storage cannot
     /// make room for one. Use [`try_insert`](Self::try_insert) to get
     /// the value back instead.
-    pub fn insert(&mut self, value: T) -> Key<MapKeyConfig<C>> {
+    pub fn insert(&mut self, value: T) -> MapKey<C> {
         let target = match self.next_target() {
             Ok(target) => target,
             Err(full) => panic_full::<T, C>(full, self.slots.len()),
@@ -992,12 +980,12 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::{GenMap, GenMapConfig, InsertError, KeepLen, MapConfig, MapSlot, Split};
+    /// use gen_map::{GenMap, GenMapConfig, InsertError, KeepLen, MapConfig, MapSlot, SplitKey};
     ///
     /// struct Tiny;
     ///
     /// impl MapConfig for Tiny {
-    ///     type KeyConfig = Split<u8, u8>;
+    ///     type Key = SplitKey<u8, u8>;
     /// }
     ///
     /// impl<T> GenMapConfig<T> for Tiny {
@@ -1016,7 +1004,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     pub fn try_insert(
         &mut self,
         value: T,
-    ) -> Result<Key<MapKeyConfig<C>>, InsertError<T, StorageError<T, C>>> {
+    ) -> Result<MapKey<C>, InsertError<T, StorageError<T, C>>> {
         match self.next_target() {
             // SAFETY: `target` came from `next_target`, and nothing has
             // touched the map since.
@@ -1036,9 +1024,9 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// cannot make room for one. Use
     /// [`try_insert_with_key`](Self::try_insert_with_key) or
     /// [`vacant_entry`](Self::vacant_entry) to get an error instead.
-    pub fn insert_with_key<F>(&mut self, f: F) -> Key<MapKeyConfig<C>>
+    pub fn insert_with_key<F>(&mut self, f: F) -> MapKey<C>
     where
-        F: FnOnce(Key<MapKeyConfig<C>>) -> T,
+        F: FnOnce(MapKey<C>) -> T,
     {
         let target = match self.next_target() {
             Ok(target) => target,
@@ -1079,9 +1067,9 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     pub fn try_insert_with_key<F, E>(
         &mut self,
         f: F,
-    ) -> Result<Key<MapKeyConfig<C>>, InsertWithError<E, StorageError<T, C>>>
+    ) -> Result<MapKey<C>, InsertWithError<E, StorageError<T, C>>>
     where
-        F: FnOnce(Key<MapKeyConfig<C>>) -> Result<T, E>,
+        F: FnOnce(MapKey<C>) -> Result<T, E>,
     {
         let target = self.next_target()?;
         let value = f(target.key()).map_err(InsertWithError::Rejected)?;
@@ -1155,7 +1143,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// `target` must have come from [`next_target`](Self::next_target) with
     /// nothing having touched the map since.
     #[inline]
-    unsafe fn fill(&mut self, target: Target<C>, value: T) -> Key<MapKeyConfig<C>> {
+    unsafe fn fill(&mut self, target: Target<C>, value: T) -> MapKey<C> {
         let key = target.key();
         if target.from_free_list {
             // SAFETY: `target.idx` is the index of the slot that was first on
@@ -1183,7 +1171,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// Removes and returns the value corresponding to `key`, or `None` if
     /// there is none.
     #[inline]
-    pub fn remove(&mut self, key: Key<MapKeyConfig<C>>) -> Option<T> {
+    pub fn remove(&mut self, key: MapKey<C>) -> Option<T> {
         let position = key.plain_idx().into_usize()?;
         self.slots
             .as_slice()
@@ -1208,14 +1196,14 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Packed};
+    /// use gen_map::{GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapSlot, PackedKey};
     ///
     /// /// Maps with this config have at most sixteen slots, and a slot's
     /// /// generation wraps after the slot has held eight values.
     /// struct Wrapping;
     ///
     /// impl MapConfig for Wrapping {
-    ///     type KeyConfig = Packed<u8, 4>;
+    ///     type Key = PackedKey<u8, 4>;
     /// }
     ///
     /// impl<T> GenMapConfig<T> for Wrapping {
@@ -1235,7 +1223,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// assert_ne!(other.idx(), key.idx());
     /// ```
     #[inline]
-    pub fn retire(&mut self, key: Key<MapKeyConfig<C>>) -> Option<T> {
+    pub fn retire(&mut self, key: MapKey<C>) -> Option<T> {
         let slot = self
             .slots
             .as_mut_slice()
@@ -1295,7 +1283,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::GenMap;
+    /// use gen_map::{GenMap, Key};
     ///
     /// let mut map = GenMap::new();
     /// let key = map.insert(1);
@@ -1310,7 +1298,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// assert_eq!(map[key], 11);
     /// ```
     #[inline]
-    pub fn detach(&mut self, key: Key<MapKeyConfig<C>>) -> Option<T> {
+    pub fn detach(&mut self, key: MapKey<C>) -> Option<T> {
         let slot = self
             .slots
             .as_mut_slice()
@@ -1335,7 +1323,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// detached, or was detached and its slot has since been freed by
     /// [`release`](Self::release) or removed by [`reset`](Self::reset).
     #[inline]
-    pub fn attach(&mut self, key: Key<MapKeyConfig<C>>, value: T) -> Result<(), T> {
+    pub fn attach(&mut self, key: MapKey<C>, value: T) -> Result<(), T> {
         let Some(slot) = detached_slot::<T, C>(self.slots.as_mut_slice(), key) else {
             return Err(value);
         };
@@ -1356,7 +1344,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::GenMap;
+    /// use gen_map::{GenMap, Key};
     ///
     /// let mut map = GenMap::new();
     /// let key = map.insert(1);
@@ -1371,7 +1359,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// assert_ne!(other, key);
     /// ```
     #[inline]
-    pub fn release(&mut self, key: Key<MapKeyConfig<C>>) -> bool {
+    pub fn release(&mut self, key: MapKey<C>) -> bool {
         let Some(slot) = detached_slot::<T, C>(self.slots.as_mut_slice(), key) else {
             return false;
         };
@@ -1416,7 +1404,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// assert_eq!(map[b], a);
     /// ```
     #[inline]
-    pub fn reserve_key(&mut self) -> Key<MapKeyConfig<C>> {
+    pub fn reserve_key(&mut self) -> MapKey<C> {
         match self.try_reserve_key() {
             Ok(key) => key,
             Err(full) => panic_full::<T, C>(full, self.slots.len()),
@@ -1433,9 +1421,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// [`FullError::StorageFull`] if none of them are free and the storage
     /// cannot make room for another one.
     #[inline]
-    pub fn try_reserve_key(
-        &mut self,
-    ) -> Result<Key<MapKeyConfig<C>>, FullError<StorageError<T, C>>> {
+    pub fn try_reserve_key(&mut self) -> Result<MapKey<C>, FullError<StorageError<T, C>>> {
         let target = self.next_target()?;
         let detached = detached_generation::<C>(target.generation);
         // A detached slot stores its own index, which `detached_slot` checks.
@@ -1501,7 +1487,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// the rest stay in the map.
     pub fn retain<F>(&mut self, mut f: F)
     where
-        F: FnMut(Key<MapKeyConfig<C>>, &mut T) -> bool,
+        F: FnMut(MapKey<C>, &mut T) -> bool,
     {
         for position in 0..self.slots.len() {
             // SAFETY: `position` is below the slot count, which neither
@@ -1582,7 +1568,7 @@ where
     }
 }
 
-impl<T, C: GenMapConfig<T>> Index<Key<MapKeyConfig<C>>> for GenMap<T, C> {
+impl<T, C: GenMapConfig<T>> Index<MapKey<C>> for GenMap<T, C> {
     type Output = T;
 
     /// Returns a reference to the value corresponding to `key`.
@@ -1592,12 +1578,12 @@ impl<T, C: GenMapConfig<T>> Index<Key<MapKeyConfig<C>>> for GenMap<T, C> {
     /// Panics if the map has no value for `key`. Use [`get`](Self::get) to
     /// get `None` instead.
     #[inline]
-    fn index(&self, key: Key<MapKeyConfig<C>>) -> &T {
+    fn index(&self, key: MapKey<C>) -> &T {
         self.get(key).expect("invalid GenMap key")
     }
 }
 
-impl<T, C: GenMapConfig<T>> IndexMut<Key<MapKeyConfig<C>>> for GenMap<T, C> {
+impl<T, C: GenMapConfig<T>> IndexMut<MapKey<C>> for GenMap<T, C> {
     /// Returns a mutable reference to the value corresponding to `key`.
     ///
     /// # Panics
@@ -1605,12 +1591,15 @@ impl<T, C: GenMapConfig<T>> IndexMut<Key<MapKeyConfig<C>>> for GenMap<T, C> {
     /// Panics if the map has no value for `key`. Use
     /// [`get_mut`](Self::get_mut) to get `None` instead.
     #[inline]
-    fn index_mut(&mut self, key: Key<MapKeyConfig<C>>) -> &mut T {
+    fn index_mut(&mut self, key: MapKey<C>) -> &mut T {
         self.get_mut(key).expect("invalid GenMap key")
     }
 }
 
-impl<T: fmt::Debug, C: GenMapConfig<T>> fmt::Debug for GenMap<T, C> {
+impl<T: fmt::Debug, C: GenMapConfig<T>> fmt::Debug for GenMap<T, C>
+where
+    MapKey<C>: fmt::Debug,
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_map().entries(self.iter()).finish()
     }
@@ -1654,7 +1643,7 @@ pub struct Iter<'a, T, C: GenMapConfig<T>> {
 }
 
 impl<'a, T, C: GenMapConfig<T>> Iterator for Iter<'a, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a T);
+    type Item = (MapKey<C>, &'a T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1722,7 +1711,7 @@ pub struct IterMut<'a, T, C: GenMapConfig<T>> {
 }
 
 impl<'a, T, C: GenMapConfig<T>> Iterator for IterMut<'a, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a mut T);
+    type Item = (MapKey<C>, &'a mut T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1777,7 +1766,7 @@ pub struct Keys<'a, T, C: GenMapConfig<T>> {
 }
 
 impl<T, C: GenMapConfig<T>> Iterator for Keys<'_, T, C> {
-    type Item = Key<MapKeyConfig<C>>;
+    type Item = MapKey<C>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1894,7 +1883,7 @@ impl<T, C: GenMapConfig<T>> Iterator for IntoIter<T, C>
 where
     Slots<T, C>: IntoIterator<Item = MapSlot<T, C>>,
 {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1958,7 +1947,7 @@ impl<T, C: GenMapConfig<T>> IntoIterator for GenMap<T, C>
 where
     Slots<T, C>: IntoIterator<Item = MapSlot<T, C>>,
 {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
     type IntoIter = IntoIter<T, C>;
 
     #[inline]
@@ -1971,7 +1960,7 @@ where
 }
 
 impl<'a, T, C: GenMapConfig<T>> IntoIterator for &'a GenMap<T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a T);
+    type Item = (MapKey<C>, &'a T);
     type IntoIter = Iter<'a, T, C>;
 
     #[inline]
@@ -1981,7 +1970,7 @@ impl<'a, T, C: GenMapConfig<T>> IntoIterator for &'a GenMap<T, C> {
 }
 
 impl<'a, T, C: GenMapConfig<T>> IntoIterator for &'a mut GenMap<T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a mut T);
+    type Item = (MapKey<C>, &'a mut T);
     type IntoIter = IterMut<'a, T, C>;
 
     #[inline]
@@ -1998,7 +1987,7 @@ pub struct Drain<'a, T, C: GenMapConfig<T>> {
 }
 
 impl<T, C: GenMapConfig<T>> Iterator for Drain<'_, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -2079,7 +2068,7 @@ impl<T, C: GenMapConfig<T>> Drop for Drain<'_, T, C> {
 ///     next_free: u32::MAX,
 ///     len: 1,
 /// };
-/// // SAFETY: the slot's position and generation fit the default key config,
+/// // SAFETY: the slot's position and generation fit the default key type,
 /// // the free list is empty, and `len` counts the one value.
 /// let map: GenMap<&str> = unsafe { GenMap::from_raw_parts(parts) };
 /// let key = map.key_at(0).unwrap();
@@ -2113,7 +2102,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::GenMap;
+    /// use gen_map::{GenMap, Key};
     ///
     /// let mut map = GenMap::new();
     /// let a = map.insert(1);

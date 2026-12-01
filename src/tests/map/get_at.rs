@@ -1,11 +1,11 @@
 use crate::tests::Cfg;
-use crate::{GenMap, GetDisjointMutAtError, Key, MapKeyConfig};
+use crate::{GenMap, GetDisjointMutAtError, Key, MapKey};
 use std::vec::Vec;
 
 type Tiny = Cfg<u8, u8>;
 
 /// A map whose first slot has retired and whose value now sits in slot 1.
-fn map_with_a_retired_slot() -> (GenMap<i32, Tiny>, Key<MapKeyConfig<Tiny>>) {
+fn map_with_a_retired_slot() -> (GenMap<i32, Tiny>, MapKey<Tiny>) {
     let mut map = GenMap::<i32, Tiny>::new_with_config();
     let mut key = map.insert(0);
     while map.slots_len() == 1 {

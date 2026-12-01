@@ -15,7 +15,7 @@
 //! # Examples
 //!
 //! ```
-//! use gen_map::GenMap;
+//! use gen_map::{GenMap, Key};
 //!
 //! let mut map = GenMap::new();
 //! let a = map.insert("a");
@@ -55,7 +55,7 @@
 //! its slots in.
 //!
 //! ```
-//! use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+//! use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
 //!
 //! /// Maps with this config hand out keys with a `u8` index and a `u8`
 //! /// generation, so each key is two bytes. A map with this config never gives
@@ -63,7 +63,7 @@
 //! struct Tiny;
 //!
 //! impl MapConfig for Tiny {
-//!     type KeyConfig = Split<u8, u8>;
+//!     type Key = SplitKey<u8, u8>;
 //! }
 //!
 //! impl<T> GenMapConfig<T> for Tiny {
@@ -98,8 +98,8 @@
 //! The map adds one to a slot's generation twice for each value, so a `u32`
 //! generation lets a slot hold over two billion values one after another, a
 //! 4-bit generation lets it hold eight, and a [`u1`] generation lets it hold
-//! one. When the map removes a value whose key has the largest generation its
-//! key config can hold, the slot has no generations left. By default, the map
+//! one. When the map removes a value whose key has the largest generation the
+//! key type can hold, the slot has no generations left. By default, the map
 //! then retires the slot and never uses it again. When
 //! [`WRAP_ON_OVERFLOW`](GenMapConfig::WRAP_ON_OVERFLOW) is `true`, the map
 //! instead starts the slot's generation over at zero and keeps using the slot.
@@ -122,11 +122,11 @@
 //! [`GenMapConfig`]. The map only uses the config as a type and never creates
 //! a value of it, so an empty struct is enough. A config decides four things.
 //!
-//! - [`KeyConfig`](MapConfig::KeyConfig) decides the types of a key's index
-//!   and generation, and how the key stores the two. [`Split`] keeps them as
-//!   two fields, and [`Packed`] puts them in the bits of one integer. With
-//!   either key config, `Option<Key>` is the same size as `Key` as long as the
-//!   generation type is not `u1`.
+//! - [`Key`](MapConfig::Key) is the type of the map's keys. It decides the
+//!   types of a key's index and generation, and how the key stores the two. A
+//!   [`SplitKey`] keeps them as two fields, and a [`PackedKey`] puts them in
+//!   the bits of one integer. With either one, an `Option` of a key is the
+//!   same size as the key as long as the generation type is not `u1`.
 //! - [`WRAP_ON_OVERFLOW`](GenMapConfig::WRAP_ON_OVERFLOW) decides whether the
 //!   map retires a slot with no generations left or starts its generation over
 //!   at zero.
@@ -149,17 +149,15 @@
 //! generations left. [`GenMap::new`] only exists for the default config, so
 //! use [`GenMap::new_with_config`] for any other.
 //!
-//! Maps whose configs have the same key config share a key type. A key does
-//! not record which map handed it out, so a map also accepts keys from another
-//! map with the same key config, and it may hold an unrelated value under such
-//! a key.
+//! A key does not record which map handed it out, so a map also accepts keys
+//! from another map whose config has the same key type, and it may hold an
+//! unrelated value under such a key.
 //!
 //! # Secondary maps
 //!
 //! Use a [`SecondaryMap`] to add data to the values of a [`GenMap`] without
 //! changing their type. A `SecondaryMap` can only use a `GenMap`'s keys when
-//! both configs have the same [`KeyConfig`](MapConfig::KeyConfig), because
-//! only then do the two maps share a key type.
+//! both configs have the same [`Key`](MapConfig::Key) type.
 //!
 //! When a value is removed from the `GenMap`, the value stored under its key
 //! stays in the `SecondaryMap`. If the `GenMap` later puts a new value in the
@@ -259,8 +257,8 @@ pub use config::DefaultMapConfig;
 #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use config::SparseSecondaryMapConfig;
 pub use config::{
-    DefaultKeyConfig, DenseGenMapConfig, DenseSecondaryMapConfig, GenMapConfig, KeyConfig,
-    MapConfig, SecondaryMapConfig,
+    DefaultKey, DenseGenMapConfig, DenseSecondaryMapConfig, GenMapConfig, MapConfig,
+    SecondaryMapConfig,
 };
 pub use dense::map::{
     DenseDrain, DenseGenMap, DenseGenMapRawParts, DenseIntoIter, DenseIter, DenseIterMut,
@@ -277,14 +275,14 @@ pub use error::{
     DenseError, FullError, GetDisjointMutAtError, GetDisjointMutError, InsertError,
     InsertWithError, SecondaryInsertError, WithStorageError, WithStoragesError,
 };
-pub use key::layout::{Packed, Split};
+pub use key::layout::{PackedKey, SplitKey};
 pub use key::parity::{Even, Odd};
 pub use key::piece::{u1, KeyPiece, NonMax, NonMaxU1, NonZeroU1};
 pub use key::Key;
 pub use len::{KeepLen, Len, NoLen};
 pub use map::{
-    Drain, GenMap, GenMapRawParts, IntoIter, Iter, IterMut, Keys, MapGen, MapIdx, MapKey,
-    MapKeyConfig, MapSlot, StorageError, VacantEntry, Values, ValuesMut,
+    Drain, GenMap, GenMapRawParts, IntoIter, Iter, IterMut, Keys, MapGen, MapIdx, MapKey, MapSlot,
+    StorageError, VacantEntry, Values, ValuesMut,
 };
 pub use parity_union::{Parity, ParityMut, ParityRef, ParityUnion};
 pub use secondary::replace_strategy::{ExistingWins, NewerWins, ReplaceStrategy};

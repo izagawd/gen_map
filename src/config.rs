@@ -1,8 +1,7 @@
 use crate::dense::map::DenseMapSlot;
 use crate::dense::secondary::DenseSecondaryMapSlot;
-use crate::key::layout::Split;
-use crate::key::parity::Odd;
-use crate::key::piece::KeyPiece;
+use crate::key::layout::SplitKey;
+use crate::key::Key;
 #[cfg(feature = "alloc")]
 use crate::len::KeepLen;
 use crate::len::Len;
@@ -19,114 +18,8 @@ use crate::storage::pair_vec::PairVec;
 #[cfg(feature = "alloc")]
 use crate::storage::single_vec::SingleVec;
 use crate::storage::SliceStorage;
-use core::hash::Hash;
 
-/// Chooses the index and generation types of a [`Key`](crate::Key), and how
-/// the key stores the two. A `Key<K>` holds a value of its key config `K`,
-/// and that value holds the index and the generation.
-///
-/// [`Split<Idx, Gen>`](crate::Split) keeps the index and the generation as
-/// two fields, and [`Packed<R, GEN_BITS>`](crate::Packed) puts them in the
-/// bits of one integer. Either one can be the
-/// [`KeyConfig`](MapConfig::KeyConfig) of a [`MapConfig`].
-///
-/// # Examples
-///
-/// ```
-/// use gen_map::{Key, Packed, Split};
-///
-/// // These keys keep a `u16` index and a `u16` generation as two fields.
-/// assert_eq!(core::mem::size_of::<Key<Split<u16, u16>>>(), 4);
-///
-/// // These keys keep 24 bits of index and 8 bits of generation in one `u32`.
-/// assert_eq!(core::mem::size_of::<Key<Packed<u32, 8>>>(), 4);
-/// ```
-///
-/// # Safety
-///
-/// The maps' unsafe code relies on what a key config returns. For a value that
-/// [`pack_unchecked`](Self::pack_unchecked) made, [`idx`](Self::idx) and
-/// [`generation`](Self::generation) must return exactly the index and the
-/// generation that `pack_unchecked` was given, and two values must be equal
-/// only if they unpack to the same parts. [`max_idx`](Self::max_idx) and
-/// [`max_generation`](Self::max_generation) must return the same value every
-/// time, because the maps pack parts again long after they first checked them
-/// against those limits. `idx` and `generation` must also return the same
-/// parts every time they are called on the same value, because the maps check
-/// a key's parts once and then read them again.
-///
-/// [`Key`](crate::Key) compares and hashes keys with the `PartialEq` and
-/// `Hash` implementations of the key config. Those must only look at the
-/// index and the generation, and two values with the same index and
-/// generation must be equal and hash the same.
-///
-/// None of the methods of this trait may panic. The maps call them partway
-/// through changes that a panic would leave half done, which can lead to
-/// undefined behavior. The [`Clone`](core::clone::Clone) implementation of
-/// the key config must behave like a copy, so it must not panic either.
-///
-/// Safe code can make a key from any value of the key config it can build,
-/// with [`Key::from_repr`](crate::Key::from_repr), and read the key's parts
-/// through the safe [`idx`](Self::idx) and [`generation`](Self::generation)
-/// methods. So every value that safe code can build must unpack to an odd
-/// generation, since `generation` returns an [`Odd`]. It must also unpack to
-/// an index of at most `max_idx` and a generation of at most
-/// `max_generation`. A key config whose fields are private and whose values
-/// only come from `pack_unchecked`, like [`Split`](crate::Split) and
-/// [`Packed`](crate::Packed), meets these rules.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` is not a key config",
-    label = "not a key config",
-    note = "`Split<Idx, Gen>` and `Packed<R, GEN_BITS>` are key configs. `Packed` needs `R` to be `u8`, `u16`, `u32`, `u64` or `u128`, and `GEN_BITS` to be at least 1 and less than the bits of `R`"
-)]
-pub unsafe trait KeyConfig: Copy + Eq + Hash + Send + Sync + 'static {
-    /// `Idx` is the type that represents the index of a slot. A key holds its
-    /// index as an [`Idx::NonMax`](KeyPiece::NonMax), so the index is never the
-    /// largest value of `Idx`. It can be [`u1`](crate::u1), `u8`, `u16`, `u32`,
-    /// `u64`, `u128` or `usize`.
-    type Idx: KeyPiece;
-
-    /// `Gen` is the type that represents the generation of a slot. It can be
-    /// [`u1`](crate::u1), `u8`, `u16`, `u32`, `u64`, `u128` or `usize`.
-    type Gen: KeyPiece;
-
-    /// The largest index a key can hold.
-    fn max_idx() -> <Self::Idx as KeyPiece>::NonMax;
-
-    /// The largest generation a key can hold.
-    fn max_generation() -> Odd<Self::Gen>;
-
-    /// Packs an index and a generation into a value of this key config.
-    ///
-    /// # Safety
-    ///
-    /// `idx` must be at most [`max_idx`](Self::max_idx), and `generation` at
-    /// most [`max_generation`](Self::max_generation).
-    unsafe fn pack_unchecked(
-        idx: <Self::Idx as KeyPiece>::NonMax,
-        generation: Odd<Self::Gen>,
-    ) -> Self;
-
-    /// Packs an index and a generation, or returns `None` if either is larger
-    /// than the key config can hold.
-    #[inline]
-    fn pack(idx: <Self::Idx as KeyPiece>::NonMax, generation: Odd<Self::Gen>) -> Option<Self> {
-        if idx <= Self::max_idx() && generation <= Self::max_generation() {
-            // SAFETY: both parts were just checked to fit.
-            Some(unsafe { Self::pack_unchecked(idx, generation) })
-        } else {
-            None
-        }
-    }
-
-    /// Returns the index that was packed into this value.
-    fn idx(self) -> <Self::Idx as KeyPiece>::NonMax;
-
-    /// Returns the generation that was packed into this value.
-    fn generation(self) -> Odd<Self::Gen>;
-}
-
-/// Chooses the [`KeyConfig`] of the keys a map works with.
+/// Chooses the type of the keys a map works with.
 ///
 /// The config of a [`GenMap`](crate::GenMap) also implements
 /// [`GenMapConfig`], and the config of a
@@ -140,7 +33,7 @@ pub unsafe trait KeyConfig: Copy + Eq + Hash + Send + Sync + 'static {
 /// # Examples
 ///
 /// ```
-/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
 ///
 /// /// Maps with this config hand out four byte keys, and when a slot's
 /// /// generation runs out, the map wraps it back to zero instead of retiring
@@ -148,7 +41,7 @@ pub unsafe trait KeyConfig: Copy + Eq + Hash + Send + Sync + 'static {
 /// struct Small;
 ///
 /// impl MapConfig for Small {
-///     type KeyConfig = Split<u16, u16>;
+///     type Key = SplitKey<u16, u16>;
 /// }
 ///
 /// // `T` is the type of the map's values.
@@ -166,10 +59,10 @@ pub unsafe trait KeyConfig: Copy + Eq + Hash + Send + Sync + 'static {
 /// assert_eq!(map[key], "hello");
 /// ```
 pub trait MapConfig {
-    /// The key config of the keys the map works with. Maps whose configs use
-    /// the same key config share a key type. The built-in key configs are
-    /// [`Split`] and [`Packed`](crate::Packed).
-    type KeyConfig: KeyConfig;
+    /// The type of the keys the map works with. A map accepts the keys of
+    /// every map whose config uses the same key type. The built-in key types
+    /// are [`SplitKey`] and [`PackedKey`](crate::PackedKey).
+    type Key: Key;
 }
 
 /// This trait is used to choose what happens when a slot's generation runs
@@ -181,21 +74,21 @@ pub trait MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its key config is the key config of
-/// the keys the map hands out. The [`MapConfig`] example shows a config that
-/// implements this trait.
+/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
+/// of the keys the map hands out. The [`MapConfig`] example shows a config
+/// that implements this trait.
 ///
 /// # Examples
 ///
 /// A map with the config below can only hold values that are `Copy`.
 ///
 /// ```
-/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
 ///
 /// struct CopyOnly;
 ///
 /// impl MapConfig for CopyOnly {
-///     type KeyConfig = Split<u32, u32>;
+///     type Key = SplitKey<u32, u32>;
 /// }
 ///
 /// impl<T: Copy> GenMapConfig<T> for CopyOnly {
@@ -209,8 +102,8 @@ pub trait MapConfig {
 /// ```
 pub trait GenMapConfig<T>: MapConfig {
     /// This decides what happens when a slot's generation runs out, which is
-    /// when the map removes a value whose key has the largest generation its
-    /// key config can hold.
+    /// when the map removes a value whose key has the largest generation the
+    /// key type can hold.
     ///
     /// When it is `false`, the default, the map retires the slot and does not
     /// use it again until the map is reset, so no old key to the slot can
@@ -239,8 +132,8 @@ pub trait GenMapConfig<T>: MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its key config is the key config of
-/// the keys the map works with.
+/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
+/// of the keys the map works with.
 ///
 /// # Examples
 ///
@@ -249,14 +142,14 @@ pub trait GenMapConfig<T>: MapConfig {
 ///
 /// ```
 /// use gen_map::{
-///     DefaultKeyConfig, ExistingWins, GenMap, KeepLen, MapConfig, SecondaryMap,
+///     DefaultKey, ExistingWins, GenMap, KeepLen, MapConfig, SecondaryMap,
 ///     SecondaryMapConfig, SecondaryMapSlot,
 /// };
 ///
 /// struct Keep;
 ///
 /// impl MapConfig for Keep {
-///     type KeyConfig = DefaultKeyConfig;
+///     type Key = DefaultKey;
 /// }
 ///
 /// impl<T> SecondaryMapConfig<T> for Keep {
@@ -282,7 +175,7 @@ pub trait SecondaryMapConfig<T>: MapConfig {
     /// inserted under a different generation. The built-in strategies are
     /// [`NewerWins`](crate::NewerWins) and
     /// [`ExistingWins`](crate::ExistingWins).
-    type ReplaceStrategy: ReplaceStrategy<Self::KeyConfig>;
+    type ReplaceStrategy: ReplaceStrategy<Self::Key>;
 
     /// This decides whether the map keeps a count of its values. The built-in
     /// choices are [`KeepLen`](crate::KeepLen) and [`NoLen`](crate::NoLen).
@@ -305,21 +198,21 @@ pub trait SecondaryMapConfig<T>: MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its key config is the key config of
-/// the keys the map hands out.
+/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
+/// of the keys the map hands out.
 ///
 /// # Examples
 ///
 /// ```
 /// use gen_map::{
-///     DenseGenMap, DenseGenMapConfig, DenseMapSlot, MapConfig, MapKey, PairVec, Split,
+///     DenseGenMap, DenseGenMapConfig, DenseMapSlot, MapConfig, MapKey, PairVec, SplitKey,
 /// };
 ///
 /// /// Maps with this config hand out four byte keys.
 /// struct Small;
 ///
 /// impl MapConfig for Small {
-///     type KeyConfig = Split<u16, u16>;
+///     type Key = SplitKey<u16, u16>;
 /// }
 ///
 /// impl<T> DenseGenMapConfig<T> for Small {
@@ -353,7 +246,7 @@ pub trait DenseGenMapConfig<T>: MapConfig {
     ///
     /// ```
     /// use gen_map::{
-    ///     DenseGenMap, DenseGenMapConfig, DenseMapSlot, MapConfig, MapKey, PairVec, Split,
+    ///     DenseGenMap, DenseGenMapConfig, DenseMapSlot, MapConfig, MapKey, PairVec, SplitKey,
     ///     SplitPair,
     /// };
     ///
@@ -361,7 +254,7 @@ pub trait DenseGenMapConfig<T>: MapConfig {
     /// struct Paired;
     ///
     /// impl MapConfig for Paired {
-    ///     type KeyConfig = Split<u32, u32>;
+    ///     type Key = SplitKey<u32, u32>;
     /// }
     ///
     /// impl<T> DenseGenMapConfig<T> for Paired {
@@ -374,7 +267,7 @@ pub trait DenseGenMapConfig<T>: MapConfig {
     /// struct TwoVecs;
     ///
     /// impl MapConfig for TwoVecs {
-    ///     type KeyConfig = Split<u32, u32>;
+    ///     type Key = SplitKey<u32, u32>;
     /// }
     ///
     /// impl<T> DenseGenMapConfig<T> for TwoVecs {
@@ -401,14 +294,14 @@ pub trait DenseGenMapConfig<T>: MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its key config is the key config of
-/// the keys the map works with.
+/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
+/// of the keys the map works with.
 ///
 /// # Examples
 ///
 /// ```
 /// use gen_map::{
-///     DefaultKeyConfig, DenseSecondaryMap, DenseSecondaryMapConfig, DenseSecondaryMapSlot,
+///     DefaultKey, DenseSecondaryMap, DenseSecondaryMapConfig, DenseSecondaryMapSlot,
 ///     ExistingWins, GenMap, MapConfig, MapKey, PairVec,
 /// };
 ///
@@ -416,7 +309,7 @@ pub trait DenseGenMapConfig<T>: MapConfig {
 /// struct Keep;
 ///
 /// impl MapConfig for Keep {
-///     type KeyConfig = DefaultKeyConfig;
+///     type Key = DefaultKey;
 /// }
 ///
 /// impl<T> DenseSecondaryMapConfig<T> for Keep {
@@ -443,7 +336,7 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
     /// [`SecondaryMapConfig::ReplaceStrategy`]. The built-in strategies are
     /// [`NewerWins`](crate::NewerWins) and
     /// [`ExistingWins`](crate::ExistingWins).
-    type ReplaceStrategy: ReplaceStrategy<Self::KeyConfig>;
+    type ReplaceStrategy: ReplaceStrategy<Self::Key>;
 
     /// The collection the map keeps its slots in. The slot type is
     /// [`DenseSecondaryMapSlot<Self>`](crate::DenseSecondaryMapSlot). The map
@@ -461,7 +354,7 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
     ///
     /// ```
     /// use gen_map::{
-    ///     DefaultKeyConfig, DenseSecondaryMap, DenseSecondaryMapConfig, DenseSecondaryMapSlot,
+    ///     DefaultKey, DenseSecondaryMap, DenseSecondaryMapConfig, DenseSecondaryMapSlot,
     ///     GenMap, MapConfig, MapKey, NewerWins, PairVec, SplitPair,
     /// };
     ///
@@ -469,7 +362,7 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
     /// struct Paired;
     ///
     /// impl MapConfig for Paired {
-    ///     type KeyConfig = DefaultKeyConfig;
+    ///     type Key = DefaultKey;
     /// }
     ///
     /// impl<T> DenseSecondaryMapConfig<T> for Paired {
@@ -483,7 +376,7 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
     /// struct TwoVecs;
     ///
     /// impl MapConfig for TwoVecs {
-    ///     type KeyConfig = DefaultKeyConfig;
+    ///     type Key = DefaultKey;
     /// }
     ///
     /// impl<T> DenseSecondaryMapConfig<T> for TwoVecs {
@@ -512,9 +405,9 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its key config is the key config of
-/// the keys the map works with. The map keeps its values in a `HashMap`, so
-/// the config does not pick a storage.
+/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
+/// of the keys the map works with. The map keeps its values in a `HashMap`,
+/// so the config does not pick a storage.
 ///
 /// # Examples
 ///
@@ -523,14 +416,14 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
 ///
 /// ```
 /// use gen_map::{
-///     DefaultKeyConfig, ExistingWins, GenMap, MapConfig, SparseSecondaryMap,
+///     DefaultKey, ExistingWins, GenMap, MapConfig, SparseSecondaryMap,
 ///     SparseSecondaryMapConfig,
 /// };
 ///
 /// struct Keep;
 ///
 /// impl MapConfig for Keep {
-///     type KeyConfig = DefaultKeyConfig;
+///     type Key = DefaultKey;
 /// }
 ///
 /// impl<T> SparseSecondaryMapConfig<T> for Keep {
@@ -557,17 +450,17 @@ pub trait SparseSecondaryMapConfig<T>: MapConfig {
     /// [`SecondaryMapConfig::ReplaceStrategy`]. The built-in strategies are
     /// [`NewerWins`](crate::NewerWins) and
     /// [`ExistingWins`](crate::ExistingWins).
-    type ReplaceStrategy: ReplaceStrategy<Self::KeyConfig>;
+    type ReplaceStrategy: ReplaceStrategy<Self::Key>;
 }
 
 /// A map cannot use a config that does not implement [`GenMapConfig`] for the
 /// type of the map's values. The example below must fail to compile.
 ///
 /// ```compile_fail,E0277
-/// # use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+/// # use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
 /// # struct CopyOnly;
 /// # impl MapConfig for CopyOnly {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T: Copy> GenMapConfig<T> for CopyOnly {
 /// #     type Len = KeepLen;
@@ -578,11 +471,10 @@ pub trait SparseSecondaryMapConfig<T>: MapConfig {
 #[cfg(doctest)]
 struct BoundedConfigRejectsOtherValues;
 
-/// The key config a [`Key`](crate::Key) uses when its `K` parameter is left
-/// out.
+/// `DefaultKey` is the key type of `DefaultMapConfig`.
 ///
-/// Keys are a `u32` index and a `u32` generation stored as two fields.
-pub type DefaultKeyConfig = Split<u32, u32>;
+/// It keeps a `u32` index and a `u32` generation as two fields.
+pub type DefaultKey = SplitKey<u32, u32>;
 
 /// The config of a [`GenMap<T>`](crate::GenMap), a
 /// [`SecondaryMap<T>`](crate::SecondaryMap), a
@@ -591,7 +483,7 @@ pub type DefaultKeyConfig = Split<u32, u32>;
 /// [`SparseSecondaryMap<T>`](crate::SparseSecondaryMap), which leave out
 /// their config parameter `C`.
 ///
-/// Keys use the [`DefaultKeyConfig`]. Every map except a `SparseSecondaryMap`
+/// The key type is [`DefaultKey`]. Every map except a `SparseSecondaryMap`
 /// keeps its slots in a [`SingleVec`](crate::SingleVec), and the dense maps
 /// keep their keys and values in a [`PairVec`](crate::PairVec). Both store
 /// their length and capacity as a `u32`, the index type of the keys. Maps
@@ -606,7 +498,7 @@ pub struct DefaultMapConfig;
 
 #[cfg(feature = "alloc")]
 impl MapConfig for DefaultMapConfig {
-    type KeyConfig = DefaultKeyConfig;
+    type Key = DefaultKey;
 }
 
 #[cfg(feature = "alloc")]

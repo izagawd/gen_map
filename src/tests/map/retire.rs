@@ -1,8 +1,8 @@
 //! Retiring a slot by hand with `GenMap::retire`. The randomized model test
 //! covers it too.
 
-use crate::tests::{assert_not_detached, DropTracker};
-use crate::{GenMap, GenMapConfig, InsertError, KeepLen, MapConfig, MapSlot, Packed};
+use crate::tests::{assert_not_detached, is_max_generation, DropTracker};
+use crate::{GenMap, GenMapConfig, InsertError, KeepLen, Key, MapConfig, MapSlot, PackedKey};
 use std::vec::Vec;
 
 /// Sixteen slots whose generations wrap after eight values, so every slot is
@@ -10,7 +10,7 @@ use std::vec::Vec;
 struct Wrapping;
 
 impl MapConfig for Wrapping {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 impl<T> GenMapConfig<T> for Wrapping {
@@ -74,7 +74,7 @@ fn retire_keeps_a_chosen_slot_from_wrapping() {
     // Left to the config, slot 0 wraps and hands out its first key again.
     let first = map.insert(0);
     let mut key = first;
-    while !key.is_max_generation() {
+    while !is_max_generation(key) {
         map.remove(key);
         key = map.insert(0);
         assert_eq!(key.idx().get(), 0);
@@ -85,7 +85,7 @@ fn retire_keeps_a_chosen_slot_from_wrapping() {
 
     // This time the slot is retired at its last generation instead.
     let mut key = first;
-    while !key.is_max_generation() {
+    while !is_max_generation(key) {
         map.remove(key);
         key = map.insert(0);
     }

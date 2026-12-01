@@ -1,7 +1,9 @@
+use super::assert_ordered_by_parts;
+use crate::key::PlainIdx;
 use crate::tests::Cfg;
 use crate::{
-    FullError, GenMap, GenMapConfig, InsertError, KeepLen, Key, KeyConfig, KeyPiece, MapConfig,
-    MapKeyConfig, MapSlot, NonMax, Odd, Packed, Split,
+    FullError, GenMap, GenMapConfig, InsertError, KeepLen, Key, KeyPiece, MapConfig, MapKey,
+    MapSlot, NonMax, Odd, PackedKey, SplitKey,
 };
 use core::mem::size_of;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -12,7 +14,7 @@ use std::vec::Vec;
 struct Compact;
 
 impl MapConfig for Compact {
-    type KeyConfig = Packed<u32, 8>;
+    type Key = PackedKey<u32, 8>;
 }
 
 impl<T> GenMapConfig<T> for Compact {
@@ -25,7 +27,7 @@ impl<T> GenMapConfig<T> for Compact {
 struct Tiny;
 
 impl MapConfig for Tiny {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for Tiny {
@@ -37,7 +39,7 @@ impl<T> GenMapConfig<T> for Tiny {
 struct TinyWrap;
 
 impl MapConfig for TinyWrap {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for TinyWrap {
@@ -50,7 +52,7 @@ impl<T> GenMapConfig<T> for TinyWrap {
 struct Byte;
 
 impl MapConfig for Byte {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 impl<T> GenMapConfig<T> for Byte {
@@ -63,7 +65,7 @@ impl<T> GenMapConfig<T> for Byte {
 struct Huge;
 
 impl MapConfig for Huge {
-    type KeyConfig = Packed<u128, 64>;
+    type Key = PackedKey<u128, 64>;
 }
 
 impl<T> GenMapConfig<T> for Huge {
@@ -71,7 +73,7 @@ impl<T> GenMapConfig<T> for Huge {
     type Storage = Vec<MapSlot<T, Self>>;
 }
 
-fn key<K: KeyConfig>(idx: K::Idx, generation: K::Gen) -> Key<K> {
+fn key<K: Key>(idx: K::Idx, generation: K::Gen) -> K {
     crate::tests::key_from_parts(idx, generation)
 }
 
@@ -79,56 +81,61 @@ fn key<K: KeyConfig>(idx: K::Idx, generation: K::Gen) -> Key<K> {
 fn pack_refuses_parts_that_do_not_fit() {
     let odd = |n: u8| Odd::new(n).unwrap();
     let idx = |n: u16| NonMax::<u16>::new(n).unwrap();
-    assert!(Packed::<u16, 4>::pack(idx(4095), odd(15)).is_some());
-    assert!(Packed::<u16, 4>::pack(idx(4096), odd(15)).is_none());
-    assert!(Packed::<u16, 4>::pack(idx(0), odd(17)).is_none());
-    assert!(Split::<u8, u8>::pack(NonMax::<u8>::new(u8::MAX - 1).unwrap(), odd(u8::MAX)).is_some());
+    assert!(PackedKey::<u16, 4>::pack(idx(4095), odd(15)).is_some());
+    assert!(PackedKey::<u16, 4>::pack(idx(4096), odd(15)).is_none());
+    assert!(PackedKey::<u16, 4>::pack(idx(0), odd(17)).is_none());
+    assert!(
+        SplitKey::<u8, u8>::pack(NonMax::<u8>::new(u8::MAX - 1).unwrap(), odd(u8::MAX)).is_some()
+    );
 }
 
 #[test]
 fn packed_keys_are_the_size_of_their_field() {
-    assert_eq!(size_of::<Key<Packed<u32, 8>>>(), 4);
-    assert_eq!(size_of::<Key<Packed<u16, 4>>>(), 2);
-    assert_eq!(size_of::<Key<Packed<u8, 4>>>(), 1);
-    assert_eq!(size_of::<Key<Packed<u128, 64>>>(), 16);
+    assert_eq!(size_of::<PackedKey<u32, 8>>(), 4);
+    assert_eq!(size_of::<PackedKey<u16, 4>>(), 2);
+    assert_eq!(size_of::<PackedKey<u8, 4>>(), 1);
+    assert_eq!(size_of::<PackedKey<u128, 64>>(), 16);
 }
 
 #[test]
 fn option_of_a_packed_key_costs_nothing_extra() {
-    assert_eq!(size_of::<Option<Key<Packed<u32, 8>>>>(), 4);
-    assert_eq!(size_of::<Option<Key<Packed<u16, 4>>>>(), 2);
-    assert_eq!(size_of::<Option<Key<Packed<u8, 4>>>>(), 1);
-    assert_eq!(size_of::<Option<Key<Packed<u128, 64>>>>(), 16);
+    assert_eq!(size_of::<Option<PackedKey<u32, 8>>>(), 4);
+    assert_eq!(size_of::<Option<PackedKey<u16, 4>>>(), 2);
+    assert_eq!(size_of::<Option<PackedKey<u8, 4>>>(), 1);
+    assert_eq!(size_of::<Option<PackedKey<u128, 64>>>(), 16);
 }
 
 #[test]
 fn limits_follow_the_bit_counts() {
-    assert_eq!(Packed::<u32, 8>::max_idx().get(), (1 << 24) - 1);
-    assert_eq!(Packed::<u32, 8>::max_generation().get().get(), u8::MAX);
-    assert_eq!(Packed::<u16, 4>::max_idx().get(), 4095);
-    assert_eq!(Packed::<u16, 4>::max_generation().get().get(), 15);
-    assert_eq!(Packed::<u8, 4>::max_idx().get(), 15);
+    assert_eq!(PackedKey::<u32, 8>::max_idx().get(), (1 << 24) - 1);
+    assert_eq!(PackedKey::<u32, 8>::max_generation().get().get(), u8::MAX);
+    assert_eq!(PackedKey::<u16, 4>::max_idx().get(), 4095);
+    assert_eq!(PackedKey::<u16, 4>::max_generation().get().get(), 15);
+    assert_eq!(PackedKey::<u8, 4>::max_idx().get(), 15);
     // The index field fills the whole index type here, so the largest index is
     // one less than the largest value of that type.
-    assert_eq!(Packed::<u32, 16>::max_idx().get(), u16::MAX - 1);
-    assert_eq!(Packed::<u128, 64>::max_idx().get(), u64::MAX - 1);
-    assert_eq!(Packed::<u128, 64>::max_generation().get().get(), u64::MAX);
+    assert_eq!(PackedKey::<u32, 16>::max_idx().get(), u16::MAX - 1);
+    assert_eq!(PackedKey::<u128, 64>::max_idx().get(), u64::MAX - 1);
+    assert_eq!(
+        PackedKey::<u128, 64>::max_generation().get().get(),
+        u64::MAX
+    );
 }
 
 #[test]
 fn split_limits_come_from_the_integer_limits() {
-    assert_eq!(Split::<u8, u16>::max_idx().get(), u8::MAX - 1);
-    assert_eq!(Split::<u8, u16>::max_generation().get().get(), u16::MAX);
-    assert_eq!(Split::<u128, usize>::max_idx().get(), u128::MAX - 1);
+    assert_eq!(SplitKey::<u8, u16>::max_idx().get(), u8::MAX - 1);
+    assert_eq!(SplitKey::<u8, u16>::max_generation().get().get(), u16::MAX);
+    assert_eq!(SplitKey::<u128, usize>::max_idx().get(), u128::MAX - 1);
     assert_eq!(
-        Split::<u128, usize>::max_generation().get().get(),
+        SplitKey::<u128, usize>::max_generation().get().get(),
         usize::MAX
     );
 }
 
 #[test]
 fn parts_round_trip_through_a_packed_key() {
-    let max_idx = Packed::<u32, 8>::max_idx().get();
+    let max_idx = PackedKey::<u32, 8>::max_idx().get();
     for (idx, generation) in [
         (0, 1),
         (1, 1),
@@ -137,16 +144,16 @@ fn parts_round_trip_through_a_packed_key() {
         (max_idx, 255),
         (12345, 99),
     ] {
-        let k = key::<Packed<u32, 8>>(idx, generation);
+        let k = key::<PackedKey<u32, 8>>(idx, generation);
         assert_eq!(k.idx().get(), idx);
         assert_eq!(k.generation().get().get(), generation);
     }
 
-    let k = key::<Packed<u128, 64>>(u64::MAX - 1, u64::MAX);
+    let k = key::<PackedKey<u128, 64>>(u64::MAX - 1, u64::MAX);
     assert_eq!(k.idx().get(), u64::MAX - 1);
     assert_eq!(k.generation().get().get(), u64::MAX);
 
-    let k = key::<Packed<u8, 4>>(15, 15);
+    let k = key::<PackedKey<u8, 4>>(15, 15);
     assert_eq!((k.idx().get(), k.generation().get().get()), (15, 15));
 }
 
@@ -171,16 +178,16 @@ fn packed_keys_work_with_the_map() {
     assert_eq!(map[c], "c");
     assert_eq!(map.len(), 2);
 
-    let rebuilt = key::<Packed<u32, 8>>(c.idx().get(), c.generation().get().get());
+    let rebuilt = key::<PackedKey<u32, 8>>(c.idx().get(), c.generation().get().get());
     assert_eq!(rebuilt, c);
     assert_eq!(map.get(rebuilt), Some(&"c"));
 }
 
 #[test]
 fn packed_keys_are_ordered_by_index_then_generation() {
-    let a = key::<Packed<u32, 8>>(1, 3);
-    let b = key::<Packed<u32, 8>>(1, 5);
-    let c = key::<Packed<u32, 8>>(2, 1);
+    let a = key::<PackedKey<u32, 8>>(1, 3);
+    let b = key::<PackedKey<u32, 8>>(1, 5);
+    let c = key::<PackedKey<u32, 8>>(2, 1);
     assert!(a < b);
     assert!(b < c);
     let mut sorted = [c, b, a];
@@ -189,16 +196,52 @@ fn packed_keys_are_ordered_by_index_then_generation() {
 }
 
 #[test]
+fn packed_keys_of_every_shape_are_ordered_by_index_then_generation() {
+    // A `PackedKey<u8, 4>` has sixteen indices and eight generations, so
+    // these are all of its keys.
+    let mut parts = Vec::new();
+    for idx in 0..=15u8 {
+        for generation in (1..=15u8).step_by(2) {
+            parts.push((idx, generation));
+        }
+    }
+    assert_ordered_by_parts::<PackedKey<u8, 4>>(&parts);
+
+    assert_ordered_by_parts::<PackedKey<u16, 8>>(&[
+        (0, 1),
+        (0, u8::MAX),
+        (1, 1),
+        (u8::MAX - 1, 1),
+        (u8::MAX - 1, u8::MAX),
+    ]);
+    let max_idx = (1 << 24) - 1;
+    assert_ordered_by_parts::<PackedKey<u32, 8>>(&[
+        (0, 1),
+        (0, u8::MAX),
+        (1, 1),
+        (max_idx, 1),
+        (max_idx, u8::MAX),
+    ]);
+    assert_ordered_by_parts::<PackedKey<u128, 64>>(&[
+        (0, 1),
+        (0, u64::MAX),
+        (1, 1),
+        (u64::MAX - 1, 1),
+        (u64::MAX - 1, u64::MAX),
+    ]);
+}
+
+#[test]
 fn packed_keys_hash_and_compare_by_their_parts() {
-    fn hash_of<K: KeyConfig>(key: Key<K>) -> u64 {
+    fn hash_of<K: Hash>(key: K) -> u64 {
         let mut hasher = DefaultHasher::new();
         key.hash(&mut hasher);
         hasher.finish()
     }
 
-    let a = key::<Packed<u32, 8>>(4, 7);
-    let same = key::<Packed<u32, 8>>(4, 7);
-    let other = key::<Packed<u32, 8>>(4, 9);
+    let a = key::<PackedKey<u32, 8>>(4, 7);
+    let same = key::<PackedKey<u32, 8>>(4, 7);
+    let other = key::<PackedKey<u32, 8>>(4, 9);
     assert_eq!(a, same);
     assert_eq!(hash_of(a), hash_of(same));
     assert_ne!(a, other);
@@ -206,18 +249,19 @@ fn packed_keys_hash_and_compare_by_their_parts() {
 
 #[test]
 fn debug_prints_both_parts_of_a_packed_key() {
-    let k = key::<Packed<u32, 8>>(4, 7);
+    let k = key::<PackedKey<u32, 8>>(4, 7);
     let text = std::format!("{k:?}");
     assert!(text.contains("idx: 4"));
     assert!(text.contains("generation: 7"));
+    assert_eq!(text, "PackedKey { idx: 4, generation: 7 }");
 }
 
 /// Inserts and removes on one slot until its generation is the largest one
-/// the key config holds, and returns the keys handed out along the way.
-fn use_up_one_slot<C>(map: &mut GenMap<u32, C>) -> Vec<Key<MapKeyConfig<C>>>
+/// the key type holds, and returns the keys handed out along the way.
+fn use_up_one_slot<C>(map: &mut GenMap<u32, C>) -> Vec<MapKey<C>>
 where
     C: GenMapConfig<u32>,
-    MapKeyConfig<C>: KeyConfig<Idx = u16, Gen = u8>,
+    MapKey<C>: Key<Idx = u16, Gen = u8>,
 {
     let mut keys = Vec::new();
     for i in 0..8u32 {
@@ -337,8 +381,8 @@ fn packed_keys_on_u128_work_with_the_map() {
 fn a_packed_key_for_a_missing_slot_matches_nothing() {
     let mut map = GenMap::<i32, Compact>::new_with_config();
     let k = map.insert(1);
-    let missing = key::<Packed<u32, 8>>(1000, 1);
-    let stale = key::<Packed<u32, 8>>(k.idx().get(), 3);
+    let missing = key::<PackedKey<u32, 8>>(1000, 1);
+    let stale = key::<PackedKey<u32, 8>>(k.idx().get(), 3);
     assert!(map.get(missing).is_none());
     assert!(map.get(stale).is_none());
     assert!(map.remove(missing).is_none());
@@ -375,7 +419,7 @@ fn split_and_packed_hand_out_the_same_parts() {
 struct Wide8;
 
 impl MapConfig for Wide8 {
-    type KeyConfig = Packed<u16, 8>;
+    type Key = PackedKey<u16, 8>;
 }
 
 impl<T> GenMapConfig<T> for Wide8 {
@@ -385,7 +429,7 @@ impl<T> GenMapConfig<T> for Wide8 {
 
 #[test]
 fn an_index_field_that_fills_its_type_leaves_out_the_largest_index() {
-    // The index of `Packed<u16, 8>` has eight bits, so its type is `u8`, and
+    // The index of `PackedKey<u16, 8>` has eight bits, so its type is `u8`, and
     // no slot gets `u8::MAX`.
     let mut map = GenMap::<u32, Wide8>::new_with_config();
     for i in 0..255 {
@@ -406,41 +450,38 @@ fn smallest_bits(bits: u32) -> u32 {
         .unwrap()
 }
 
-/// Checks that the limits of `Packed<R, GEN_BITS>` follow its bit counts,
+/// Checks that the limits of `PackedKey<R, GEN_BITS>` follow its bit counts,
 /// that a key is as large as `R`, and that the largest parts go into a key
 /// and come back out unchanged.
 fn check_packed_limits<R: KeyPiece, const GEN_BITS: u32>()
 where
-    Packed<R, GEN_BITS>: KeyConfig,
+    PackedKey<R, GEN_BITS>: Key,
 {
     let idx_bits = R::BITS - GEN_BITS;
     let max_idx =
-        <Packed<R, GEN_BITS> as KeyConfig>::Idx::from_non_max(Packed::<R, GEN_BITS>::max_idx());
-    let max_generation = Packed::<R, GEN_BITS>::max_generation();
+        <PackedKey<R, GEN_BITS> as Key>::Idx::from_non_max(PackedKey::<R, GEN_BITS>::max_idx());
+    let max_generation = PackedKey::<R, GEN_BITS>::max_generation();
     let max_generation_value =
-        <Packed<R, GEN_BITS> as KeyConfig>::Gen::from_non_zero(max_generation.get());
+        <PackedKey<R, GEN_BITS> as Key>::Gen::from_non_zero(max_generation.get());
     // When the index field fills the whole index type, the largest value of
     // the field is the largest value of the type, which no key holds.
     let field_max = (1u128 << idx_bits) - 1;
-    if idx_bits == <<Packed<R, GEN_BITS> as KeyConfig>::Idx as KeyPiece>::BITS {
+    if idx_bits == <<PackedKey<R, GEN_BITS> as Key>::Idx as KeyPiece>::BITS {
         assert_eq!(max_idx.into_u128(), field_max - 1);
     } else {
         assert_eq!(max_idx.into_u128(), field_max);
     }
     assert_eq!(max_generation_value.into_u128(), (1u128 << GEN_BITS) - 1);
-    assert_eq!(size_of::<Key<Packed<R, GEN_BITS>>>(), size_of::<R>());
-    assert_eq!(
-        size_of::<Option<Key<Packed<R, GEN_BITS>>>>(),
-        size_of::<R>()
-    );
+    assert_eq!(size_of::<PackedKey<R, GEN_BITS>>(), size_of::<R>());
+    assert_eq!(size_of::<Option<PackedKey<R, GEN_BITS>>>(), size_of::<R>());
 
-    let largest = key::<Packed<R, GEN_BITS>>(max_idx, max_generation_value);
+    let largest = key::<PackedKey<R, GEN_BITS>>(max_idx, max_generation_value);
     assert_eq!(largest.plain_idx(), max_idx);
     assert_eq!(largest.generation(), max_generation);
-    let smallest = key::<Packed<R, GEN_BITS>>(KeyPiece::ZERO, KeyPiece::ONE);
+    let smallest = key::<PackedKey<R, GEN_BITS>>(KeyPiece::ZERO, KeyPiece::ONE);
     assert_eq!(smallest.plain_idx().into_u128(), 0);
     let smallest_generation =
-        <Packed<R, GEN_BITS> as KeyConfig>::Gen::from_non_zero(smallest.generation().get());
+        <PackedKey<R, GEN_BITS> as Key>::Gen::from_non_zero(smallest.generation().get());
     assert_eq!(smallest_generation.into_u128(), 1);
 
     // A key has no room for an index one past the largest. That index only has
@@ -449,30 +490,30 @@ where
         .checked_add(KeyPiece::ONE)
         .and_then(KeyPiece::into_non_max)
     {
-        assert!(Packed::<R, GEN_BITS>::pack(too_large, max_generation).is_none());
+        assert!(PackedKey::<R, GEN_BITS>::pack(too_large, max_generation).is_none());
     }
 }
 
-/// Checks one `Packed` key config from the table. Its index and generation
-/// types must be the smallest ones that fit, and its limits must follow its
-/// bit counts.
+/// Checks one `PackedKey` from the table. Its index and generation types
+/// must be the smallest ones that fit, and its limits must follow its bit
+/// counts.
 fn check_packed<R: KeyPiece, const GEN_BITS: u32>()
 where
-    Packed<R, GEN_BITS>: KeyConfig,
+    PackedKey<R, GEN_BITS>: Key,
 {
     assert_eq!(
-        <<Packed<R, GEN_BITS> as KeyConfig>::Idx as KeyPiece>::BITS,
+        <<PackedKey<R, GEN_BITS> as Key>::Idx as KeyPiece>::BITS,
         smallest_bits(R::BITS - GEN_BITS)
     );
     assert_eq!(
-        <<Packed<R, GEN_BITS> as KeyConfig>::Gen as KeyPiece>::BITS,
+        <<PackedKey<R, GEN_BITS> as Key>::Gen as KeyPiece>::BITS,
         smallest_bits(GEN_BITS)
     );
     check_packed_limits::<R, GEN_BITS>();
 }
 
-/// Makes an array with a check for every `Packed` key config in the table
-/// that `packed_table` hands it.
+/// Makes an array with a check for every `PackedKey` in the table that
+/// `packed_table` hands it.
 macro_rules! packed_checks {
     ($($r:ty { $($idx:ty, $gen:ty => $($gen_bits:literal)*;)* })*) => {
         [$($($(check_packed::<$r, $gen_bits> as fn(),)*)*)*]
@@ -480,9 +521,9 @@ macro_rules! packed_checks {
 }
 
 #[test]
-fn every_packed_key_config_picks_the_smallest_types() {
+fn every_packed_key_picks_the_smallest_types() {
     let checks = crate::key::layout::packed_table!(packed_checks);
-    // Each `R` has a key config for every `GEN_BITS` from 1 up to one less
+    // Each `R` has a `PackedKey` for every `GEN_BITS` from 1 up to one less
     // than its bits.
     assert_eq!(checks.len(), 7 + 15 + 31 + 63 + 127);
     for check in checks {

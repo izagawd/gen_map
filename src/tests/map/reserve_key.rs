@@ -1,5 +1,5 @@
-use crate::tests::{assert_not_detached, Cfg};
-use crate::{FullError, GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Packed};
+use crate::tests::{assert_not_detached, is_max_generation, Cfg};
+use crate::{FullError, GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapSlot, PackedKey};
 use std::vec::Vec;
 
 /// `u8` keys, so a map holds at most 255 slots, and the largest generation is
@@ -11,7 +11,7 @@ type Byte = Cfg<u8, u8>;
 struct Wrap4;
 
 impl MapConfig for Wrap4 {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for Wrap4 {
@@ -20,14 +20,14 @@ impl<T> GenMapConfig<T> for Wrap4 {
     type Storage = Vec<MapSlot<T, Self>>;
 }
 
-/// A map with no values, whose next key gets the largest generation its key
-/// config can hold.
+/// A map with no values, whose next key gets the largest generation the key
+/// type can hold.
 fn before_the_largest_generation<C: GenMapConfig<i32>>() -> GenMap<i32, C>
 where
     GenMap<i32, C>: Default,
 {
     let mut map = GenMap::<i32, C>::default();
-    while !map.vacant_entry().unwrap().key().is_max_generation() {
+    while !is_max_generation(map.vacant_entry().unwrap().key()) {
         let key = map.insert(0);
         map.remove(key);
     }

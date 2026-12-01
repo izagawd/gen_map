@@ -5,11 +5,12 @@
 //! every value must have been dropped exactly once.
 
 use super::model::Rng;
-use super::{DropItem, DropTracker};
+use super::{DropItem, DropTracker, TestKeys};
+use crate::key::PlainIdx;
 use crate::{
     u1, DefaultMapConfig, DenseGenMap, DenseGenMapConfig, DenseMapSlot, DenseSecondaryMap,
-    DenseSecondaryMapConfig, DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, Key, KeyPiece,
-    MapConfig, MapIdx, MapKey, MapKeyConfig, MapSlot, NewerWins, Packed, PairVec, SecondaryMap,
+    DenseSecondaryMapConfig, DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, KeyPiece,
+    MapConfig, MapIdx, MapKey, MapSlot, NewerWins, PackedKey, PairVec, SecondaryMap,
     SecondaryMapConfig, SecondaryMapSlot, SplitPair,
 };
 use std::cell::{Cell, RefCell};
@@ -62,14 +63,14 @@ impl Drop for Fragile {
 
 /// Implements `MapConfig`, `GenMapConfig`, `SecondaryMapConfig`,
 /// `DenseGenMapConfig` and `DenseSecondaryMapConfig` for a config with the
-/// given key config, overflow rule, slot storage and pair storage.
+/// given key type, overflow rule, slot storage and pair storage.
 macro_rules! config {
     ($(#[$doc:meta])* $name:ident, $key:ty, $wrap:expr, $slots:ident, $pairs:ident) => {
         $(#[$doc])*
         struct $name;
 
         impl MapConfig for $name {
-            type KeyConfig = $key;
+            type Key = $key;
         }
 
         impl<T> GenMapConfig<T> for $name {
@@ -104,7 +105,7 @@ type TwoVecs<K, V> = SplitPair<Vec<K>, Vec<V>>;
 config!(
     /// Packed keys with a 3 bit generation, in maps that wrap generations.
     Wrapping,
-    Packed<u16, 3>,
+    PackedKey<u16, 3>,
     true,
     Vec,
     PairVec
@@ -115,7 +116,7 @@ config!(
     /// of indices once a map has 32 slots, and a slot retires once its fourth
     /// value is removed.
     Retiring,
-    Packed<u8, 3>,
+    PackedKey<u8, 3>,
     false,
     Vec,
     TwoVecs
@@ -125,7 +126,7 @@ config!(
     /// Maps with this config hand out keys with a `u1` generation and wrap
     /// generations, so they use a slot again as soon as its value is removed.
     U1Wrapping,
-    crate::Split<u8, u1>,
+    crate::SplitKey<u8, u1>,
     true,
     Vec,
     PairVec
@@ -143,7 +144,7 @@ config!(
     /// Inline storages with room for eight slots and keys but only six values,
     /// so the dense maps run out of room for values first.
     Inline,
-    crate::Split<u8, u8>,
+    crate::SplitKey<u8, u8>,
     false,
     Eight,
     EightKeysSixValues
@@ -236,7 +237,8 @@ where
     C: GenMapConfig<Fragile, Len = KeepLen>
         + SecondaryMapConfig<Fragile, Len = KeepLen>
         + DenseGenMapConfig<Fragile>
-        + DenseSecondaryMapConfig<Fragile>,
+        + DenseSecondaryMapConfig<Fragile>
+        + TestKeys,
     GenMap<Fragile, C>: Clone + Default,
     DenseGenMap<Fragile, C>: Clone + Default,
     SecondaryMap<Fragile, C>: Clone + Default,
@@ -257,7 +259,7 @@ where
     let mut secondary = SecondaryMap::<Fragile, C>::default();
     let mut dense_secondary = DenseSecondaryMap::<Fragile, C>::default();
     // Every key either gen map has handed out, valid or not.
-    let mut known: Vec<Key<MapKeyConfig<C>>> = Vec::new();
+    let mut known: Vec<MapKey<C>> = Vec::new();
     for _ in 0..steps {
         let operation = rng.below(17);
         let (a, b) = (pick(&known, &mut rng), pick(&known, &mut rng));
@@ -410,7 +412,8 @@ fn check<C>(
     C: GenMapConfig<Fragile, Len = KeepLen>
         + SecondaryMapConfig<Fragile, Len = KeepLen>
         + DenseGenMapConfig<Fragile>
-        + DenseSecondaryMapConfig<Fragile>,
+        + DenseSecondaryMapConfig<Fragile>
+        + TestKeys,
 {
     assert_eq!(sparse.iter().count(), sparse.len());
     for (key, value) in sparse {

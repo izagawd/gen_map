@@ -1,4 +1,4 @@
-use crate::config::{DefaultMapConfig, KeyConfig, MapConfig, SparseSecondaryMapConfig};
+use crate::config::{DefaultMapConfig, MapConfig, SparseSecondaryMapConfig};
 use crate::error::{
     check_disjoint_idxs, check_disjoint_keys, GetDisjointMutAtError, GetDisjointMutError,
     SecondaryInsertError,
@@ -6,7 +6,7 @@ use crate::error::{
 use crate::key::parity::Odd;
 use crate::key::piece::KeyPiece;
 use crate::key::Key;
-use crate::map::{MapGen, MapIdx, MapKeyConfig};
+use crate::map::{MapGen, MapIdx, MapKey};
 use crate::secondary::replace_strategy::ReplaceStrategy;
 use core::fmt;
 use core::hash::BuildHasher;
@@ -44,19 +44,19 @@ type InsertResult<T> = Result<Option<T>, SecondaryInsertError<T, TryReserveError
 ///
 /// # Safety
 ///
-/// `idx` and `generation` must fit the key config together.
+/// `idx` and `generation` must fit the key type together.
 #[inline]
 unsafe fn key_from_parts_unchecked<C: MapConfig>(
     idx: NonMaxIdx<C>,
     generation: Odd<MapGen<C>>,
-) -> Key<MapKeyConfig<C>> {
+) -> MapKey<C> {
     debug_assert!(
-        <MapKeyConfig<C> as KeyConfig>::pack(idx, generation).is_some(),
+        <MapKey<C> as Key>::pack(idx, generation).is_some(),
         "the index and the generation fit the key"
     );
     // SAFETY: the caller promises that `idx` and `generation` fit the key
-    // config.
-    Key::from_repr(unsafe { <MapKeyConfig<C> as KeyConfig>::pack_unchecked(idx, generation) })
+    // type.
+    unsafe { <MapKey<C> as Key>::pack_unchecked(idx, generation) }
 }
 
 /// A `SparseSecondaryMap` maps the keys of a [`GenMap`](crate::GenMap) to
@@ -64,7 +64,7 @@ unsafe fn key_from_parts_unchecked<C: MapConfig>(
 /// map, and `S` is the hasher of the `HashMap`.
 ///
 /// It accepts the same keys as a [`SecondaryMap`](crate::SecondaryMap) with
-/// the same key config, and the [`ReplaceStrategy`](crate::ReplaceStrategy)
+/// the same key type, and the [`ReplaceStrategy`](crate::ReplaceStrategy)
 /// of its config decides whether an insert replaces a value.
 /// The difference is where the values live. A `SecondaryMap` keeps a
 /// slot at every index up to the highest index that an insert has used, even
@@ -256,14 +256,14 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
 
     /// Returns `true` if a value is stored under `key`.
     #[inline]
-    pub fn contains_key(&self, key: Key<MapKeyConfig<C>>) -> bool {
+    pub fn contains_key(&self, key: MapKey<C>) -> bool {
         self.get(key).is_some()
     }
 
     /// Returns a reference to the value stored under `key`, or `None` if
     /// there is none.
     #[inline]
-    pub fn get(&self, key: Key<MapKeyConfig<C>>) -> Option<&T> {
+    pub fn get(&self, key: MapKey<C>) -> Option<&T> {
         let slot = self.slots.get(&key.idx())?;
         (slot.generation == key.generation()).then_some(&slot.value)
     }
@@ -271,7 +271,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// Returns a mutable reference to the value stored under `key`, or `None`
     /// if there is none.
     #[inline]
-    pub fn get_mut(&mut self, key: Key<MapKeyConfig<C>>) -> Option<&mut T> {
+    pub fn get_mut(&mut self, key: MapKey<C>) -> Option<&mut T> {
         let slot = self.slots.get_mut(&key.idx())?;
         (slot.generation == key.generation()).then_some(&mut slot.value)
     }
@@ -279,24 +279,24 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// Returns the key of the value at index `idx`, or `None` if there is no
     /// value at that index.
     #[inline]
-    pub fn key_at(&self, idx: MapIdx<C>) -> Option<Key<MapKeyConfig<C>>> {
+    pub fn key_at(&self, idx: MapIdx<C>) -> Option<MapKey<C>> {
         let idx = idx.into_non_max()?;
         let slot = self.slots.get(&idx)?;
         // SAFETY: `idx` and the slot's generation are the index and the
         // generation of the key that the slot's value is stored under, so they
-        // fit the key config.
+        // fit the key type.
         Some(unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) })
     }
 
     /// Returns the key and a reference to the value at index `idx`, or `None`
     /// if there is no value at that index.
     #[inline]
-    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &T)> {
+    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(MapKey<C>, &T)> {
         let idx = idx.into_non_max()?;
         let slot = self.slots.get(&idx)?;
         // SAFETY: `idx` and the slot's generation are the index and the
         // generation of the key that the slot's value is stored under, so they
-        // fit the key config.
+        // fit the key type.
         let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
         Some((key, &slot.value))
     }
@@ -304,12 +304,12 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// Returns the key and a mutable reference to the value at index `idx`,
     /// or `None` if there is no value at that index.
     #[inline]
-    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &mut T)> {
+    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(MapKey<C>, &mut T)> {
         let idx = idx.into_non_max()?;
         let slot = self.slots.get_mut(&idx)?;
         // SAFETY: `idx` and the slot's generation are the index and the
         // generation of the key that the slot's value is stored under, so they
-        // fit the key config.
+        // fit the key type.
         let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
         Some((key, &mut slot.value))
     }
@@ -329,7 +329,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     pub fn get_disjoint_mut_at<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> Result<[(Key<MapKeyConfig<C>>, &mut T); N], GetDisjointMutAtError> {
+    ) -> Result<[(MapKey<C>, &mut T); N], GetDisjointMutAtError> {
         check_disjoint_idxs(&idxs, |idx| {
             idx.into_non_max()
                 .is_some_and(|idx| self.slots.contains_key(&idx))
@@ -357,7 +357,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
             };
             // SAFETY: `idx` and the slot's generation are the index and the
             // generation of the key that the slot's value is stored under, so
-            // they fit the key config.
+            // they fit the key type.
             let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
             (key, &mut slot.value)
         }))
@@ -377,7 +377,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     pub unsafe fn get_disjoint_mut_at_unchecked<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> [(Key<MapKeyConfig<C>>, &mut T); N] {
+    ) -> [(MapKey<C>, &mut T); N] {
         debug_assert!(check_disjoint_idxs(&idxs, |idx| {
             idx.into_non_max()
                 .is_some_and(|idx| self.slots.contains_key(&idx))
@@ -402,7 +402,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
             };
             // SAFETY: `idx` and the slot's generation are the index and the
             // generation of the key that the slot's value is stored under, so
-            // they fit the key config.
+            // they fit the key type.
             let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
             (key, &mut slot.value)
         })
@@ -443,7 +443,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     #[inline]
     pub fn get_disjoint_mut<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> Result<[&mut T; N], GetDisjointMutError> {
         check_disjoint_keys(&keys, |key| self.contains_key(key))?;
         let idxs = keys.map(|key| key.idx());
@@ -475,7 +475,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     #[inline]
     pub unsafe fn get_disjoint_mut_unchecked<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> [&mut T; N] {
         debug_assert!(check_disjoint_keys(&keys, |key| self.contains_key(key)).is_ok());
         let idxs = keys.map(|key| key.idx());
@@ -497,7 +497,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// Panics if `try_insert` returns an error. Use
     /// [`try_insert`](Self::try_insert) to get the value back instead.
     #[inline]
-    pub fn insert(&mut self, key: Key<MapKeyConfig<C>>, value: T) -> Option<T> {
+    pub fn insert(&mut self, key: MapKey<C>, value: T) -> Option<T> {
         self.try_insert(key, value).unwrap()
     }
 
@@ -542,7 +542,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// assert!(matches!(ages.try_insert(alice, 32), Err(SecondaryInsertError::Refused(32))));
     /// assert_eq!(ages[bob], 25);
     /// ```
-    pub fn try_insert(&mut self, key: Key<MapKeyConfig<C>>, value: T) -> InsertResult<T> {
+    pub fn try_insert(&mut self, key: MapKey<C>, value: T) -> InsertResult<T> {
         // `HashMap::entry` makes room for one more value when it finds no value
         // at the index, and it panics or aborts if it cannot. The map makes
         // room first, so it can hand `value` back instead.
@@ -554,7 +554,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
             hash_map::Entry::Occupied(mut entry) => {
                 let slot = entry.get_mut();
                 if slot.generation != generation
-                    && !<Strategy<T, C> as ReplaceStrategy<MapKeyConfig<C>>>::replaces(
+                    && !<Strategy<T, C> as ReplaceStrategy<MapKey<C>>>::replaces(
                         slot.generation,
                         generation,
                     )
@@ -574,7 +574,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// Removes the value stored under `key` and returns it, or returns `None`
     /// if there is none.
     #[inline]
-    pub fn remove(&mut self, key: Key<MapKeyConfig<C>>) -> Option<T> {
+    pub fn remove(&mut self, key: MapKey<C>) -> Option<T> {
         let idx = key.idx();
         // The map checks the generation with `get` before it calls `remove`,
         // and neither call makes room in the `HashMap`, so removing a key
@@ -587,11 +587,11 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
 
     /// Keeps only the values `f` returns `true` for, and removes the rest.
     /// It calls `f` once for each value, in arbitrary order.
-    pub fn retain<F: FnMut(Key<MapKeyConfig<C>>, &mut T) -> bool>(&mut self, mut f: F) {
+    pub fn retain<F: FnMut(MapKey<C>, &mut T) -> bool>(&mut self, mut f: F) {
         self.slots.retain(|&idx, slot| {
             // SAFETY: `idx` and the slot's generation are the index and the
             // generation of the key that the slot's value is stored under, so
-            // they fit the key config.
+            // they fit the key type.
             let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
             f(key, &mut slot.value)
         });
@@ -725,6 +725,8 @@ impl<T: Clone, C: SparseSecondaryMapConfig<T>, S: Clone> Clone for SparseSeconda
 
 impl<T: fmt::Debug, C: SparseSecondaryMapConfig<T>, S: BuildHasher> fmt::Debug
     for SparseSecondaryMap<T, C, S>
+where
+    MapKey<C>: fmt::Debug,
 {
     /// Lists every key with its value, in arbitrary order.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -732,7 +734,7 @@ impl<T: fmt::Debug, C: SparseSecondaryMapConfig<T>, S: BuildHasher> fmt::Debug
     }
 }
 
-impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> Index<Key<MapKeyConfig<C>>>
+impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> Index<MapKey<C>>
     for SparseSecondaryMap<T, C, S>
 {
     type Output = T;
@@ -744,12 +746,12 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> Index<Key<MapKeyConfig<C
     /// Panics if no value is stored under `key`. Use [`get`](Self::get) to get
     /// `None` instead.
     #[inline]
-    fn index(&self, key: Key<MapKeyConfig<C>>) -> &T {
+    fn index(&self, key: MapKey<C>) -> &T {
         self.get(key).expect("invalid SparseSecondaryMap key")
     }
 }
 
-impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> IndexMut<Key<MapKeyConfig<C>>>
+impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> IndexMut<MapKey<C>>
     for SparseSecondaryMap<T, C, S>
 {
     /// Returns a mutable reference to the value stored under `key`.
@@ -759,13 +761,13 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> IndexMut<Key<MapKeyConfi
     /// Panics if no value is stored under `key`. Use
     /// [`get_mut`](Self::get_mut) to get `None` instead.
     #[inline]
-    fn index_mut(&mut self, key: Key<MapKeyConfig<C>>) -> &mut T {
+    fn index_mut(&mut self, key: MapKey<C>) -> &mut T {
         self.get_mut(key).expect("invalid SparseSecondaryMap key")
     }
 }
 
 impl<T, C: SparseSecondaryMapConfig<T>, S> IntoIterator for SparseSecondaryMap<T, C, S> {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
     type IntoIter = SparseSecondaryIntoIter<T, C>;
 
     #[inline]
@@ -779,7 +781,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S> IntoIterator for SparseSecondaryMap<T
 impl<'a, T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> IntoIterator
     for &'a SparseSecondaryMap<T, C, S>
 {
-    type Item = (Key<MapKeyConfig<C>>, &'a T);
+    type Item = (MapKey<C>, &'a T);
     type IntoIter = SparseSecondaryIter<'a, T, C>;
 
     #[inline]
@@ -791,7 +793,7 @@ impl<'a, T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> IntoIterator
 impl<'a, T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> IntoIterator
     for &'a mut SparseSecondaryMap<T, C, S>
 {
-    type Item = (Key<MapKeyConfig<C>>, &'a mut T);
+    type Item = (MapKey<C>, &'a mut T);
     type IntoIter = SparseSecondaryIterMut<'a, T, C>;
 
     #[inline]
@@ -808,14 +810,14 @@ pub struct SparseSecondaryIter<'a, T, C: MapConfig> {
 }
 
 impl<'a, T, C: MapConfig> Iterator for SparseSecondaryIter<'a, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a T);
+    type Item = (MapKey<C>, &'a T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let (&idx, slot) = self.slots.next()?;
         // SAFETY: `idx` and the slot's generation are the index and the
         // generation of the key that the slot's value is stored under, so they
-        // fit the key config.
+        // fit the key type.
         let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
         Some((key, &slot.value))
     }
@@ -848,14 +850,14 @@ pub struct SparseSecondaryIterMut<'a, T, C: MapConfig> {
 }
 
 impl<'a, T, C: MapConfig> Iterator for SparseSecondaryIterMut<'a, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a mut T);
+    type Item = (MapKey<C>, &'a mut T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let (&idx, slot) = self.slots.next()?;
         // SAFETY: `idx` and the slot's generation are the index and the
         // generation of the key that the slot's value is stored under, so they
-        // fit the key config.
+        // fit the key type.
         let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
         Some((key, &mut slot.value))
     }
@@ -876,7 +878,7 @@ pub struct SparseSecondaryKeys<'a, T, C: MapConfig> {
 }
 
 impl<T, C: MapConfig> Iterator for SparseSecondaryKeys<'_, T, C> {
-    type Item = Key<MapKeyConfig<C>>;
+    type Item = MapKey<C>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -966,14 +968,14 @@ pub struct SparseSecondaryDrain<'a, T, C: MapConfig> {
 }
 
 impl<T, C: MapConfig> Iterator for SparseSecondaryDrain<'_, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let (idx, slot) = self.slots.next()?;
         // SAFETY: `idx` and the slot's generation are the index and the
         // generation of the key that the slot's value is stored under, so they
-        // fit the key config.
+        // fit the key type.
         let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
         Some((key, slot.value))
     }
@@ -995,14 +997,14 @@ pub struct SparseSecondaryIntoIter<T, C: MapConfig> {
 }
 
 impl<T, C: MapConfig> Iterator for SparseSecondaryIntoIter<T, C> {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let (idx, slot) = self.slots.next()?;
         // SAFETY: `idx` and the slot's generation are the index and the
         // generation of the key that the slot's value is stored under, so they
-        // fit the key config.
+        // fit the key type.
         let key = unsafe { key_from_parts_unchecked::<C>(idx, slot.generation) };
         Some((key, slot.value))
     }
@@ -1022,7 +1024,7 @@ impl<G: KeyPiece, T> SparseSlot<G, T> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::{GenMap, SparseSlot};
+    /// use gen_map::{GenMap, Key, SparseSlot};
     ///
     /// let mut map = GenMap::new();
     /// let key = map.insert("a");
@@ -1099,7 +1101,7 @@ pub type SparseSecondaryMapSlot<T, C> = SparseSlot<MapGen<C>, T>;
 /// # Examples
 ///
 /// ```
-/// use gen_map::{GenMap, SparseSecondaryMap, SparseSecondaryMapRawParts, SparseSlot};
+/// use gen_map::{GenMap, Key, SparseSecondaryMap, SparseSecondaryMapRawParts, SparseSlot};
 /// use std::collections::HashMap;
 ///
 /// let mut people = GenMap::new();
@@ -1108,7 +1110,7 @@ pub type SparseSecondaryMapSlot<T, C> = SparseSlot<MapGen<C>, T>;
 /// let mut slots = HashMap::new();
 /// slots.insert(alice.idx(), SparseSlot::new(alice.generation(), 30));
 /// // SAFETY: the index and the generation come from a key that a `GenMap`
-/// // handed out, so they fit the key config.
+/// // handed out, so they fit the key type.
 /// let ages: SparseSecondaryMap<u32> =
 ///     unsafe { SparseSecondaryMap::from_raw_parts(SparseSecondaryMapRawParts { slots }) };
 /// assert_eq!(ages[alice], 30);

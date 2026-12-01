@@ -1,5 +1,5 @@
-use crate::tests::{assert_not_detached, Cfg, DropTracker};
-use crate::{GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapKeyConfig, MapSlot, Packed, Split};
+use crate::tests::{assert_not_detached, is_max_generation, Cfg, DropTracker};
+use crate::{GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapKey, MapSlot, PackedKey, SplitKey};
 use std::vec::Vec;
 
 /// Keys whose generation is 4 bits, so the largest one is 15, well below the
@@ -7,7 +7,7 @@ use std::vec::Vec;
 struct Wrap4;
 
 impl MapConfig for Wrap4 {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for Wrap4 {
@@ -21,7 +21,7 @@ impl<T> GenMapConfig<T> for Wrap4 {
 struct WrapU8;
 
 impl MapConfig for WrapU8 {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 impl<T> GenMapConfig<T> for WrapU8 {
@@ -32,13 +32,13 @@ impl<T> GenMapConfig<T> for WrapU8 {
 
 /// A map whose only slot holds a value under the largest generation its key
 /// can hold, and the key of that value.
-fn at_the_largest_generation<C: GenMapConfig<i32>>() -> (GenMap<i32, C>, Key<MapKeyConfig<C>>)
+fn at_the_largest_generation<C: GenMapConfig<i32>>() -> (GenMap<i32, C>, MapKey<C>)
 where
     GenMap<i32, C>: Default,
 {
     let mut map = GenMap::<i32, C>::default();
     let mut key = map.insert(0);
-    while !key.is_max_generation() {
+    while !is_max_generation(key) {
         map.remove(key);
         key = map.insert(0);
     }
@@ -208,7 +208,7 @@ fn detach_and_attach_work_at_the_largest_generation() {
 }
 
 #[test]
-fn a_packed_key_detaches_at_the_largest_generation_of_its_key_config() {
+fn a_packed_key_detaches_at_the_largest_generation_of_its_type() {
     let (mut map, key) = at_the_largest_generation::<Wrap4>();
     assert_eq!(key.generation().get().get(), 15);
 
@@ -256,7 +256,7 @@ fn attach_fails_for_another_key_of_a_slot_detached_at_the_largest_generation() {
     map.detach(key);
     // A key with the same index and an older generation does not own the
     // detached slot.
-    let older = crate::tests::key_from_parts::<Packed<u16, 4>>(key.idx().get(), 13);
+    let older = crate::tests::key_from_parts::<PackedKey<u16, 4>>(key.idx().get(), 13);
     assert_not_detached(&mut map, older, 1);
     // The slot is still detached under `key`.
     map.attach(key, 2).unwrap();
@@ -435,7 +435,7 @@ fn an_attached_value_is_dropped_with_the_map() {
 #[test]
 fn detach_lets_a_value_use_the_map() {
     struct Node {
-        children: Vec<crate::Key>,
+        children: Vec<crate::DefaultKey>,
         total: i32,
     }
 

@@ -66,7 +66,7 @@ fn iter_mut_yields_valid_keys_and_can_modify() {
     assert_eq!(map.values_mut().next_back().copied(), Some(1040));
 }
 
-fn map_contains(keys: &[crate::Key], key: crate::Key) -> bool {
+fn map_contains(keys: &[crate::DefaultKey], key: crate::DefaultKey) -> bool {
     keys.contains(&key)
 }
 

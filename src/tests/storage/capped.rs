@@ -3,9 +3,9 @@
 
 use crate::tests::key_from_parts;
 use crate::{
-    Empty, FullError, GenMap, GenMapConfig, InsertError, InsertWithError, KeepLen, MapConfig,
+    Empty, FullError, GenMap, GenMapConfig, InsertError, InsertWithError, KeepLen, Key, MapConfig,
     MapSlot, NewerWins, SecondaryInsertError, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot,
-    SecondaryStorageError, SliceStorage, Split, StorageError,
+    SecondaryStorageError, SliceStorage, SplitKey, StorageError,
 };
 use std::vec::Vec;
 
@@ -76,7 +76,7 @@ impl<S> Empty for Capped<S> {
 struct Four;
 
 impl MapConfig for Four {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 impl<T> GenMapConfig<T> for Four {
@@ -167,7 +167,7 @@ fn a_secondary_map_hands_back_the_storages_own_error_and_adds_no_slots() {
     let mut map = SecondaryMap::<i32, Four>::new_with_config();
     assert_eq!(map.capacity(), CAP);
     let error: SecondaryInsertError<i32, SecondaryStorageError<i32, Four>> = map
-        .try_insert(key_from_parts::<Split<u8, u8>>(9, 1), 9)
+        .try_insert(key_from_parts::<SplitKey<u8, u8>>(9, 1), 9)
         .unwrap_err();
     assert!(matches!(
         error,
@@ -176,7 +176,10 @@ fn a_secondary_map_hands_back_the_storages_own_error_and_adds_no_slots() {
     assert_eq!(map.slots_len(), 0);
 
     // Inserting at index 3 fills all four slots the storage has room for.
-    assert_eq!(map.insert(key_from_parts::<Split<u8, u8>>(3, 1), 3), None);
+    assert_eq!(
+        map.insert(key_from_parts::<SplitKey<u8, u8>>(3, 1), 3),
+        None
+    );
     assert_eq!(map.slots_len(), CAP);
     assert_eq!(map.len(), 1);
 }
@@ -184,7 +187,7 @@ fn a_secondary_map_hands_back_the_storages_own_error_and_adds_no_slots() {
 #[test]
 fn a_secondary_map_clones_on_a_fixed_storage() {
     let mut map = SecondaryMap::<i32, Four>::new_with_config();
-    let key = key_from_parts::<Split<u8, u8>>(2, 1);
+    let key = key_from_parts::<SplitKey<u8, u8>>(2, 1);
     map.insert(key, 7);
     let copy = map.clone();
     assert_eq!(copy.len(), 1);

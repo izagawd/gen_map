@@ -1,5 +1,5 @@
-use crate::config::KeyConfig;
 use crate::key::parity::Odd;
+use crate::key::Key;
 
 /// A replace strategy decides whether a value inserted into a
 /// [`SecondaryMap`](crate::SecondaryMap), a
@@ -12,10 +12,10 @@ use crate::key::parity::Odd;
 /// An empty slot always takes the value, and a value stored under the key's
 /// generation is always replaced.
 ///
-/// `K` is the key config of the map's keys. A strategy can read the key's
-/// limits through `K`, for example to find the largest generation with
-/// [`max_generation`](KeyConfig::max_generation). A strategy can also be
-/// implemented only for the key configs it supports.
+/// `K` is the type of the map's keys. A strategy can read the key's limits
+/// through `K`, for example to find the largest generation with
+/// [`max_generation`](Key::max_generation). A strategy can also be
+/// implemented only for the key types it supports.
 ///
 /// # Examples
 ///
@@ -23,17 +23,17 @@ use crate::key::parity::Odd;
 /// least 10 larger than the slot's.
 ///
 /// ```
-/// use gen_map::{KeyConfig, Odd, ReplaceStrategy};
+/// use gen_map::{Key, Odd, ReplaceStrategy};
 ///
 /// struct FarNewerWins;
 ///
-/// impl<K: KeyConfig<Gen = u32>> ReplaceStrategy<K> for FarNewerWins {
+/// impl<K: Key<Gen = u32>> ReplaceStrategy<K> for FarNewerWins {
 ///     fn replaces(slot: Odd<u32>, key: Odd<u32>) -> bool {
 ///         key.get().get() >= slot.get().get().saturating_add(10)
 ///     }
 /// }
 /// ```
-pub trait ReplaceStrategy<K: KeyConfig> {
+pub trait ReplaceStrategy<K: Key> {
     /// Returns `true` if a value inserted under a key with generation `key`
     /// replaces a value that was inserted under generation `slot`. The two
     /// generations are never equal, because the map only asks the strategy when
@@ -54,7 +54,7 @@ pub trait ReplaceStrategy<K: KeyConfig> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct NewerWins;
 
-impl<K: KeyConfig> ReplaceStrategy<K> for NewerWins {
+impl<K: Key> ReplaceStrategy<K> for NewerWins {
     #[inline]
     fn replaces(slot: Odd<K::Gen>, key: Odd<K::Gen>) -> bool {
         key > slot
@@ -66,7 +66,7 @@ impl<K: KeyConfig> ReplaceStrategy<K> for NewerWins {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct ExistingWins;
 
-impl<K: KeyConfig> ReplaceStrategy<K> for ExistingWins {
+impl<K: Key> ReplaceStrategy<K> for ExistingWins {
     #[inline]
     fn replaces(_slot: Odd<K::Gen>, _key: Odd<K::Gen>) -> bool {
         false

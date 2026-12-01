@@ -1,5 +1,5 @@
 use crate::tests::{Bomb, DropTracker};
-use crate::GenMap;
+use crate::{GenMap, Key};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 #[test]

@@ -1,5 +1,5 @@
-use crate::tests::Cfg;
-use crate::{u1, GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+use crate::tests::{is_max_generation, Cfg};
+use crate::{u1, GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapSlot, SplitKey};
 use std::vec::Vec;
 
 /// A `u8` index and a `u8` generation, so a slot retires after holding 128
@@ -11,7 +11,7 @@ type Retire = Cfg<u8, u8>;
 struct Wrap;
 
 impl MapConfig for Wrap {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 impl<T> GenMapConfig<T> for Wrap {
@@ -30,7 +30,7 @@ type RetireU1 = Cfg<u8, u1>;
 struct WrapU1;
 
 impl MapConfig for WrapU1 {
-    type KeyConfig = Split<u8, u1>;
+    type Key = SplitKey<u8, u1>;
 }
 
 impl<T> GenMapConfig<T> for WrapU1 {
@@ -140,7 +140,7 @@ fn retired_slots_survive_clear_and_clone() {
 fn a_u1_generation_retires_a_slot_after_one_value() {
     let mut map = GenMap::<u32, RetireU1>::new_with_config();
     let first = map.insert(1);
-    assert!(first.is_max_generation());
+    assert!(is_max_generation(first));
     assert_eq!(map.remove(first), Some(1));
     assert_eq!(map.generation_at(first.idx().get()), Some(u1::MIN));
 

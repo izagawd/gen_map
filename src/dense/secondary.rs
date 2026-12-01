@@ -11,8 +11,8 @@ use crate::error::{
 };
 use crate::key::parity::{Even, Odd};
 use crate::key::piece::KeyPiece;
-use crate::key::Key;
-use crate::map::{MapGen, MapIdx, MapKeyConfig};
+use crate::key::{Key, PlainIdx};
+use crate::map::{MapGen, MapIdx, MapKey};
 use crate::parity_union::{ParityMut, ParityRef, ParityUnion};
 use crate::secondary::replace_strategy::ReplaceStrategy;
 use crate::secondary::{grow_to, key_from_parts_unchecked};
@@ -279,14 +279,14 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
 
     /// Returns `true` if a value is stored under `key`.
     #[inline]
-    pub fn contains_key(&self, key: Key<MapKeyConfig<C>>) -> bool {
+    pub fn contains_key(&self, key: MapKey<C>) -> bool {
         self.stored_position(key).is_some()
     }
 
     /// Returns a reference to the value stored under `key`, or `None` if
     /// there is none.
     #[inline]
-    pub fn get(&self, key: Key<MapKeyConfig<C>>) -> Option<&T> {
+    pub fn get(&self, key: MapKey<C>) -> Option<&T> {
         let stored_position = self.stored_position(key)?;
         // SAFETY: `stored_position` is the position the key's slot stores,
         // which is below the number of values.
@@ -300,7 +300,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// Returns a mutable reference to the value stored under `key`, or `None`
     /// if there is none.
     #[inline]
-    pub fn get_mut(&mut self, key: Key<MapKeyConfig<C>>) -> Option<&mut T> {
+    pub fn get_mut(&mut self, key: MapKey<C>) -> Option<&mut T> {
         let stored_position = self.stored_position(key)?;
         // SAFETY: the same as in `get`.
         Some(unsafe {
@@ -330,7 +330,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// assert_eq!(ages.as_slices().1[position], 25);
     /// ```
     #[inline]
-    pub fn position(&self, key: Key<MapKeyConfig<C>>) -> Option<usize> {
+    pub fn position(&self, key: MapKey<C>) -> Option<usize> {
         let stored_position = self.stored_position(key)?;
         // SAFETY: the map makes every stored position from a `usize`.
         Some(unsafe { to_position::<C>(stored_position) })
@@ -344,7 +344,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// A value must be stored under `key`, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for it.
     #[inline]
-    pub unsafe fn position_unchecked(&self, key: Key<MapKeyConfig<C>>) -> usize {
+    pub unsafe fn position_unchecked(&self, key: MapKey<C>) -> usize {
         debug_assert!(self.contains_key(key));
         // SAFETY: the caller promises that a value is stored under `key`, so
         // the key's index is the position of a slot that holds a value, and the
@@ -366,7 +366,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// A value must be stored under `key`, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for it.
     #[inline]
-    pub unsafe fn get_unchecked(&self, key: Key<MapKeyConfig<C>>) -> &T {
+    pub unsafe fn get_unchecked(&self, key: MapKey<C>) -> &T {
         debug_assert!(self.contains_key(key));
         // SAFETY: the caller promises that a value is stored under `key`, so
         // the key's index is the position of a slot that holds a value, and the
@@ -389,7 +389,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// A value must be stored under `key`, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for it.
     #[inline]
-    pub unsafe fn get_unchecked_mut(&mut self, key: Key<MapKeyConfig<C>>) -> &mut T {
+    pub unsafe fn get_unchecked_mut(&mut self, key: MapKey<C>) -> &mut T {
         debug_assert!(self.contains_key(key));
         // SAFETY: the same as in `get_unchecked`.
         unsafe {
@@ -405,7 +405,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// Returns the key of the value in the slot at `idx`, or `None` if there
     /// is no slot at `idx` or the slot holds no value.
     #[inline]
-    pub fn key_at(&self, idx: MapIdx<C>) -> Option<Key<MapKeyConfig<C>>> {
+    pub fn key_at(&self, idx: MapIdx<C>) -> Option<MapKey<C>> {
         let slot_index = idx.into_usize()?;
         let (generation, _) = occupied::<C>(self.slots.as_slice().get(slot_index)?)?;
         // SAFETY: the slot at `slot_index` holds a value under `generation`, so
@@ -422,7 +422,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// There must be a slot at `idx` and it must hold a value, meaning
     /// [`key_at`](Self::key_at) returns `Some` for it.
     #[inline]
-    pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> Key<MapKeyConfig<C>> {
+    pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> MapKey<C> {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the caller promises a slot at `idx` that holds a value. So
         // `idx` fits in `usize` and points at a slot in bounds, the slot's
@@ -437,7 +437,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// Returns the key and a reference to the value in the slot at `idx`, or
     /// `None` if there is no slot at `idx` or the slot holds no value.
     #[inline]
-    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &T)> {
+    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(MapKey<C>, &T)> {
         let slot_index = idx.into_usize()?;
         let (generation, stored_position) = occupied::<C>(self.slots.as_slice().get(slot_index)?)?;
         // SAFETY: the slot at `slot_index` holds a value under `generation`, so
@@ -458,7 +458,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// `idx`, or `None` if there is no slot at `idx` or the slot holds no
     /// value.
     #[inline]
-    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &mut T)> {
+    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(MapKey<C>, &mut T)> {
         let slot_index = idx.into_usize()?;
         let (generation, stored_position) = occupied::<C>(self.slots.as_slice().get(slot_index)?)?;
         // SAFETY: the same as in `get_at`.
@@ -481,7 +481,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// There must be a slot at `idx` and it must hold a value, meaning
     /// [`key_at`](Self::key_at) returns `Some` for it.
     #[inline]
-    pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (Key<MapKeyConfig<C>>, &T) {
+    pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (MapKey<C>, &T) {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the caller promises a slot at `idx` that holds a value. So
         // `idx` points at a slot in bounds, the slot's generation is odd, the
@@ -511,10 +511,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// There must be a slot at `idx` and it must hold a value, meaning
     /// [`key_at`](Self::key_at) returns `Some` for it.
     #[inline]
-    pub unsafe fn get_at_unchecked_mut(
-        &mut self,
-        idx: MapIdx<C>,
-    ) -> (Key<MapKeyConfig<C>>, &mut T) {
+    pub unsafe fn get_at_unchecked_mut(&mut self, idx: MapIdx<C>) -> (MapKey<C>, &mut T) {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the same as in `get_at_unchecked`.
         unsafe {
@@ -628,7 +625,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     pub fn get_disjoint_mut_at<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> Result<[(Key<MapKeyConfig<C>>, &mut T); N], GetDisjointMutAtError> {
+    ) -> Result<[(MapKey<C>, &mut T); N], GetDisjointMutAtError> {
         check_disjoint_idxs(&idxs, |idx| self.key_at(*idx).is_some())?;
         // SAFETY: every index was just found to point at a slot that holds a
         // value, and every index is distinct.
@@ -648,7 +645,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     pub unsafe fn get_disjoint_mut_at_unchecked<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> [(Key<MapKeyConfig<C>>, &mut T); N] {
+    ) -> [(MapKey<C>, &mut T); N] {
         debug_assert!(check_disjoint_idxs(&idxs, |idx| self.key_at(*idx).is_some()).is_ok());
         // SAFETY: the caller promises that every index has a slot that holds a
         // value and that the indices are different. So each index points at a
@@ -682,7 +679,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     #[inline]
     pub fn get_disjoint_mut<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> Result<[&mut T; N], GetDisjointMutError> {
         check_disjoint_keys(&keys, |key| self.contains_key(key))?;
         // SAFETY: every key was just found to have a value, and every index is
@@ -702,7 +699,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     #[inline]
     pub unsafe fn get_disjoint_mut_unchecked<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> [&mut T; N] {
         debug_assert!(check_disjoint_keys(&keys, |key| self.contains_key(key)).is_ok());
         // SAFETY: the caller promises that a value is stored under every key
@@ -751,7 +748,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// Panics if `try_insert` returns an error. Use
     /// [`try_insert`](Self::try_insert) to get the value back instead.
     #[inline]
-    pub fn insert(&mut self, key: Key<MapKeyConfig<C>>, value: T) -> Option<T> {
+    pub fn insert(&mut self, key: MapKey<C>, value: T) -> Option<T> {
         self.try_insert(key, value).unwrap()
     }
 
@@ -794,7 +791,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// assert!(matches!(ages.try_insert(alice, 32), Err(SecondaryInsertError::Refused(32))));
     /// assert_eq!(ages[bob], 25);
     /// ```
-    pub fn try_insert(&mut self, key: Key<MapKeyConfig<C>>, value: T) -> InsertResult<T, C> {
+    pub fn try_insert(&mut self, key: MapKey<C>, value: T) -> InsertResult<T, C> {
         let generation = key.generation();
         // The map reads the number of slots and looks up the slot before it
         // makes room in the pair storage, so it does not have to read them
@@ -808,9 +805,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
             slot.as_deref_mut().map(|slot| slot.as_parity_mut())
         {
             if *current != generation
-                && !<Strategy<T, C> as ReplaceStrategy<MapKeyConfig<C>>>::replaces(
-                    *current, generation,
-                )
+                && !<Strategy<T, C> as ReplaceStrategy<MapKey<C>>>::replaces(*current, generation)
             {
                 return Err(SecondaryInsertError::Refused(value));
             }
@@ -918,7 +913,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// assert_eq!(values, [30, 25]);
     /// ```
     #[inline]
-    pub fn as_slices(&self) -> (&[Key<MapKeyConfig<C>>], &[T]) {
+    pub fn as_slices(&self) -> (&[MapKey<C>], &[T]) {
         self.pairs.slices()
     }
 
@@ -943,7 +938,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// assert_eq!((ages[alice], ages[bob]), (31, 25));
     /// ```
     #[inline]
-    pub fn as_slices_mut(&mut self) -> (&[Key<MapKeyConfig<C>>], &mut [T]) {
+    pub fn as_slices_mut(&mut self) -> (&[MapKey<C>], &mut [T]) {
         let (keys, values) = self.pairs.slices_mut();
         (keys, values)
     }
@@ -1013,7 +1008,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// The position of the value stored under `key`, as its slot stores it, or
     /// `None` if no value is stored under `key`.
     #[inline]
-    fn stored_position(&self, key: Key<MapKeyConfig<C>>) -> Option<StoredPosition<C>> {
+    fn stored_position(&self, key: MapKey<C>) -> Option<StoredPosition<C>> {
         let slot_index = key.plain_idx().into_usize()?;
         self.slots
             .as_slice()
@@ -1029,10 +1024,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// There must be a slot at the key's index, which is the case whenever a
     /// value is stored under `key`.
     #[inline]
-    unsafe fn slot_unchecked_mut(
-        &mut self,
-        key: Key<MapKeyConfig<C>>,
-    ) -> &mut DenseSecondaryMapSlot<C> {
+    unsafe fn slot_unchecked_mut(&mut self, key: MapKey<C>) -> &mut DenseSecondaryMapSlot<C> {
         debug_assert!(key
             .plain_idx()
             .into_usize()
@@ -1050,7 +1042,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// `None` if there is none. The slot stays without a value, and the last
     /// value moves into the place of the removed one.
     #[inline]
-    pub fn remove(&mut self, key: Key<MapKeyConfig<C>>) -> Option<T> {
+    pub fn remove(&mut self, key: MapKey<C>) -> Option<T> {
         let slot_index = key.plain_idx().into_usize()?;
         let slot = self.slots.as_mut_slice().get_mut(slot_index)?;
         slot.get_odd(key.generation())?;
@@ -1063,7 +1055,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
 
     /// Keeps only the values `f` returns `true` for, and removes the rest.
     /// `f` sees every value once.
-    pub fn retain<F: FnMut(Key<MapKeyConfig<C>>, &mut T) -> bool>(&mut self, mut f: F) {
+    pub fn retain<F: FnMut(MapKey<C>, &mut T) -> bool>(&mut self, mut f: F) {
         let mut position = 0;
         while position < self.pairs.len() {
             let (keys, values) = self.pairs.slices_mut();
@@ -1095,7 +1087,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// Returns an iterator over the keys and references to the values, in the
     /// order the values are stored.
     #[inline]
-    pub fn iter(&self) -> DenseIter<'_, T, MapKeyConfig<C>> {
+    pub fn iter(&self) -> DenseIter<'_, T, MapKey<C>> {
         let (keys, values) = self.pairs.slices();
         DenseIter {
             keys: keys.iter().copied(),
@@ -1105,14 +1097,14 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
 
     /// Returns an iterator over the keys, in the order the values are stored.
     #[inline]
-    pub fn keys(&self) -> DenseKeys<'_, MapKeyConfig<C>> {
+    pub fn keys(&self) -> DenseKeys<'_, MapKey<C>> {
         self.pairs.first_slice().iter().copied()
     }
 
     /// Returns an iterator over the keys and mutable references to the
     /// values, in the order the values are stored.
     #[inline]
-    pub fn iter_mut(&mut self) -> DenseIterMut<'_, T, MapKeyConfig<C>> {
+    pub fn iter_mut(&mut self) -> DenseIterMut<'_, T, MapKey<C>> {
         let (keys, values) = self.pairs.slices_mut();
         DenseIterMut {
             keys: keys.iter().copied(),
@@ -1198,7 +1190,10 @@ where
     }
 }
 
-impl<T: fmt::Debug, C: DenseSecondaryMapConfig<T>> fmt::Debug for DenseSecondaryMap<T, C> {
+impl<T: fmt::Debug, C: DenseSecondaryMapConfig<T>> fmt::Debug for DenseSecondaryMap<T, C>
+where
+    MapKey<C>: fmt::Debug,
+{
     /// Lists every key with its value, in index order.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let values = self.pairs.second_slice();
@@ -1223,7 +1218,7 @@ impl<T: fmt::Debug, C: DenseSecondaryMapConfig<T>> fmt::Debug for DenseSecondary
     }
 }
 
-impl<T, C: DenseSecondaryMapConfig<T>> Index<Key<MapKeyConfig<C>>> for DenseSecondaryMap<T, C> {
+impl<T, C: DenseSecondaryMapConfig<T>> Index<MapKey<C>> for DenseSecondaryMap<T, C> {
     type Output = T;
 
     /// Returns a reference to the value stored under `key`.
@@ -1233,12 +1228,12 @@ impl<T, C: DenseSecondaryMapConfig<T>> Index<Key<MapKeyConfig<C>>> for DenseSeco
     /// Panics if no value is stored under `key`. Use [`get`](Self::get) to get
     /// `None` instead.
     #[inline]
-    fn index(&self, key: Key<MapKeyConfig<C>>) -> &T {
+    fn index(&self, key: MapKey<C>) -> &T {
         self.get(key).expect("invalid DenseSecondaryMap key")
     }
 }
 
-impl<T, C: DenseSecondaryMapConfig<T>> IndexMut<Key<MapKeyConfig<C>>> for DenseSecondaryMap<T, C> {
+impl<T, C: DenseSecondaryMapConfig<T>> IndexMut<MapKey<C>> for DenseSecondaryMap<T, C> {
     /// Returns a mutable reference to the value stored under `key`.
     ///
     /// # Panics
@@ -1246,16 +1241,16 @@ impl<T, C: DenseSecondaryMapConfig<T>> IndexMut<Key<MapKeyConfig<C>>> for DenseS
     /// Panics if no value is stored under `key`. Use
     /// [`get_mut`](Self::get_mut) to get `None` instead.
     #[inline]
-    fn index_mut(&mut self, key: Key<MapKeyConfig<C>>) -> &mut T {
+    fn index_mut(&mut self, key: MapKey<C>) -> &mut T {
         self.get_mut(key).expect("invalid DenseSecondaryMap key")
     }
 }
 
 impl<T, C: DenseSecondaryMapConfig<T>> IntoIterator for DenseSecondaryMap<T, C>
 where
-    Pairs<T, C>: IntoIterator<Item = (Key<MapKeyConfig<C>>, T)>,
+    Pairs<T, C>: IntoIterator<Item = (MapKey<C>, T)>,
 {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
     type IntoIter = DenseIntoIter<Pairs<T, C>>;
 
     #[inline]
@@ -1267,8 +1262,8 @@ where
 }
 
 impl<'a, T, C: DenseSecondaryMapConfig<T>> IntoIterator for &'a DenseSecondaryMap<T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a T);
-    type IntoIter = DenseIter<'a, T, MapKeyConfig<C>>;
+    type Item = (MapKey<C>, &'a T);
+    type IntoIter = DenseIter<'a, T, MapKey<C>>;
 
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
@@ -1277,8 +1272,8 @@ impl<'a, T, C: DenseSecondaryMapConfig<T>> IntoIterator for &'a DenseSecondaryMa
 }
 
 impl<'a, T, C: DenseSecondaryMapConfig<T>> IntoIterator for &'a mut DenseSecondaryMap<T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a mut T);
-    type IntoIter = DenseIterMut<'a, T, MapKeyConfig<C>>;
+    type Item = (MapKey<C>, &'a mut T);
+    type IntoIter = DenseIterMut<'a, T, MapKey<C>>;
 
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
@@ -1293,7 +1288,7 @@ pub struct DenseSecondaryDrain<'a, T, C: DenseSecondaryMapConfig<T>> {
 }
 
 impl<T, C: DenseSecondaryMapConfig<T>> Iterator for DenseSecondaryDrain<'_, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1357,7 +1352,8 @@ impl<T, C: DenseSecondaryMapConfig<T>> Drop for DenseSecondaryDrain<'_, T, C> {
 ///
 /// ```
 /// use gen_map::{
-///     DenseSecondaryMap, DenseSecondaryMapRawParts, GenMap, NonMax, PairVec, ParityUnion, Slot,
+///     DenseSecondaryMap, DenseSecondaryMapRawParts, GenMap, Key, NonMax, PairVec, ParityUnion,
+///     Slot,
 /// };
 ///
 /// let mut people = GenMap::new();

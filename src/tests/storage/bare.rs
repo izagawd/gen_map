@@ -3,8 +3,8 @@
 
 use crate::{
     DenseGenMap, DenseGenMapConfig, DenseMapSlot, DenseSecondaryMap, DenseSecondaryMapConfig,
-    DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, MapConfig, MapKey, MapSlot, NewerWins,
-    SliceStorage, Split, SplitPair,
+    DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapKey, MapSlot,
+    NewerWins, SliceStorage, SplitKey, SplitPair,
 };
 use std::collections::TryReserveError;
 use std::vec::Vec;
@@ -93,7 +93,7 @@ fn bare_pairs<A, B, const ITER: bool>() -> SplitPair<Bare<A, ITER>, Bare<B, ITER
 struct NoIter;
 
 impl MapConfig for NoIter {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> GenMapConfig<T> for NoIter {
@@ -105,7 +105,7 @@ impl<T> GenMapConfig<T> for NoIter {
 struct ForwardIter;
 
 impl MapConfig for ForwardIter {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> GenMapConfig<T> for ForwardIter {
@@ -117,7 +117,7 @@ impl<T> GenMapConfig<T> for ForwardIter {
 struct DenseNoIter;
 
 impl MapConfig for DenseNoIter {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> DenseGenMapConfig<T> for DenseNoIter {
@@ -135,7 +135,7 @@ impl<T> DenseSecondaryMapConfig<T> for DenseNoIter {
 struct DenseForwardIter;
 
 impl MapConfig for DenseForwardIter {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> DenseGenMapConfig<T> for DenseForwardIter {

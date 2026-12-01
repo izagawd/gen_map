@@ -4,12 +4,13 @@
 //! nothing else about slots, and nothing about the free list. Each config
 //! gets its own test so they run in parallel.
 
+use crate::key::PlainIdx;
 use crate::map::{Gen, Idx};
-use crate::tests::LenCheck;
+use crate::tests::{LenCheck, TestKeys};
 use crate::{
     u1, DefaultMapConfig, FullError, GenMap, GenMapConfig, GetDisjointMutAtError,
-    GetDisjointMutError, InsertWithError, KeepLen, Key, KeyConfig, KeyPiece, MapConfig,
-    MapKeyConfig, MapSlot, NoLen, Packed, SingleVec, Split,
+    GetDisjointMutError, InsertWithError, KeepLen, Key, KeyPiece, MapConfig, MapKey, MapSlot,
+    NoLen, PackedKey, SingleVec, SplitKey,
 };
 use core::mem::DropGuard;
 use std::vec::Vec;
@@ -19,7 +20,7 @@ use std::vec::Vec;
 struct Retiring;
 
 impl MapConfig for Retiring {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for Retiring {
@@ -32,7 +33,7 @@ impl<T> GenMapConfig<T> for Retiring {
 struct Small;
 
 impl MapConfig for Small {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 impl<T> GenMapConfig<T> for Small {
@@ -44,7 +45,7 @@ impl<T> GenMapConfig<T> for Small {
 struct SmallWrap;
 
 impl MapConfig for SmallWrap {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 impl<T> GenMapConfig<T> for SmallWrap {
@@ -60,7 +61,7 @@ struct InlineRetiring;
 
 #[cfg(feature = "arrayvec")]
 impl MapConfig for InlineRetiring {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 #[cfg(feature = "arrayvec")]
@@ -76,7 +77,7 @@ struct InlineWrap;
 
 #[cfg(feature = "arrayvec")]
 impl MapConfig for InlineWrap {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 #[cfg(feature = "arrayvec")]
@@ -94,7 +95,7 @@ struct Spilling;
 
 #[cfg(feature = "smallvec")]
 impl MapConfig for Spilling {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 #[cfg(feature = "smallvec")]
@@ -108,7 +109,7 @@ impl<T> GenMapConfig<T> for Spilling {
 struct Uncounted;
 
 impl MapConfig for Uncounted {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> GenMapConfig<T> for Uncounted {
@@ -121,7 +122,7 @@ impl<T> GenMapConfig<T> for Uncounted {
 struct U1Retiring;
 
 impl MapConfig for U1Retiring {
-    type KeyConfig = Split<u8, u1>;
+    type Key = SplitKey<u8, u1>;
 }
 
 impl<T> GenMapConfig<T> for U1Retiring {
@@ -135,7 +136,7 @@ impl<T> GenMapConfig<T> for U1Retiring {
 struct U1Wrap;
 
 impl MapConfig for U1Wrap {
-    type KeyConfig = Split<u8, u1>;
+    type Key = SplitKey<u8, u1>;
 }
 
 impl<T> GenMapConfig<T> for U1Wrap {
@@ -150,7 +151,7 @@ impl<T> GenMapConfig<T> for U1Wrap {
 struct U1Everything;
 
 impl MapConfig for U1Everything {
-    type KeyConfig = Split<u1, u1>;
+    type Key = SplitKey<u1, u1>;
 }
 
 impl<T> GenMapConfig<T> for U1Everything {
@@ -164,7 +165,7 @@ impl<T> GenMapConfig<T> for U1Everything {
 struct SmallWrapUncounted;
 
 impl MapConfig for SmallWrapUncounted {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 impl<T> GenMapConfig<T> for SmallWrapUncounted {
@@ -238,7 +239,7 @@ fn a_small_vec_agrees_with_the_model() {
 
 /// Runs every seed for `C`. Miri is far slower than a normal run, so it gets
 /// fewer and shorter runs.
-fn run_seeds<C: GenMapConfig<u32>>()
+fn run_seeds<C: GenMapConfig<u32> + TestKeys>()
 where
     GenMap<u32, C>: Clone + Default,
     C::Len: LenCheck,
@@ -274,18 +275,18 @@ impl Rng {
 }
 
 /// What the map should hold after the operations so far.
-struct Model<C: GenMapConfig<u32>> {
+struct Model<C: GenMapConfig<u32> + TestKeys> {
     /// Every valid key and the value under it.
-    live: Vec<(Key<MapKeyConfig<C>>, u32)>,
+    live: Vec<(MapKey<C>, u32)>,
     /// Keys whose value `detach` took out, and keys that `reserve_key` or
     /// `try_reserve_key` returned, until `attach` or `release` is called for
     /// them.
-    detached: Vec<Key<MapKeyConfig<C>>>,
+    detached: Vec<MapKey<C>>,
     /// Keys whose value was removed. None of them may match anything, and a
     /// config that retires slots never hands one out again. A config that
     /// wraps can hand one out again, and that key then moves back to
     /// `live`.
-    dead: Vec<Key<MapKeyConfig<C>>>,
+    dead: Vec<MapKey<C>>,
     /// `next_value` is the last value that `fresh_value` handed out. Every
     /// value is different, so a value that shows up under the wrong key is
     /// caught.
@@ -296,7 +297,7 @@ struct Model<C: GenMapConfig<u32>> {
     retired: usize,
 }
 
-impl<C: GenMapConfig<u32>> Model<C> {
+impl<C: GenMapConfig<u32> + TestKeys> Model<C> {
     fn fresh_value(&mut self) -> u32 {
         self.next_value += 1;
         self.next_value
@@ -308,7 +309,7 @@ impl<C: GenMapConfig<u32>> Model<C> {
     }
 }
 
-fn run<C: GenMapConfig<u32>>(seed: u64, steps: usize)
+fn run<C: GenMapConfig<u32> + TestKeys>(seed: u64, steps: usize)
 where
     GenMap<u32, C>: Clone + Default,
     C::Len: LenCheck,
@@ -372,12 +373,16 @@ where
 
 /// How many slots the keys of `C` let a map have, or `None` if that number
 /// doesn't fit in a `usize`. Every index a key can hold gets a slot.
-fn slot_count_limit<C: GenMapConfig<u32>>() -> Option<usize> {
-    let max_idx = Idx::<C>::from_non_max(<MapKeyConfig<C> as KeyConfig>::max_idx());
+fn slot_count_limit<C: GenMapConfig<u32> + TestKeys>() -> Option<usize> {
+    let max_idx = Idx::<C>::from_non_max(<MapKey<C> as Key>::max_idx());
     max_idx.into_usize()?.checked_add(1)
 }
 
-fn insert<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn insert<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     // Dropping the entry leaves the map as it was, so the insert below must
     // hand out the key the entry promised.
     let promised = map.vacant_entry().ok().map(|entry| entry.key());
@@ -406,7 +411,11 @@ fn insert<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, 
     }
 }
 
-fn reserve<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn reserve<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     // A reserved key is the key the next insert would get.
     let promised = map.vacant_entry().ok().map(|entry| entry.key());
     // `reserve_key` panics when the map is full, so it only runs while the
@@ -433,7 +442,7 @@ fn reserve<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>,
 /// or removed key in the model. A config that wraps can hand out a removed key
 /// again, so for such a config, this function takes `key` out of `dead`
 /// instead of checking it.
-fn check_new_key<C: GenMapConfig<u32>>(model: &mut Model<C>, key: Key<MapKeyConfig<C>>) {
+fn check_new_key<C: GenMapConfig<u32> + TestKeys>(model: &mut Model<C>, key: MapKey<C>) {
     assert!(model.live.iter().all(|(live, _)| *live != key));
     assert!(!model.detached.contains(&key));
     if C::WRAP_ON_OVERFLOW {
@@ -444,7 +453,7 @@ fn check_new_key<C: GenMapConfig<u32>>(model: &mut Model<C>, key: Key<MapKeyConf
 }
 
 /// Checks that the map is full for the reason that `full` gives.
-fn assert_full<C: GenMapConfig<u32>, E>(
+fn assert_full<C: GenMapConfig<u32> + TestKeys, E>(
     map: &GenMap<u32, C>,
     model: &Model<C>,
     full: &FullError<E>,
@@ -467,7 +476,7 @@ fn assert_full<C: GenMapConfig<u32>, E>(
 
 /// Checks that every slot holds a value, is detached or is retired, so none
 /// of them can take a new value.
-fn assert_no_slot_is_free<C: GenMapConfig<u32>>(map: &GenMap<u32, C>, model: &Model<C>) {
+fn assert_no_slot_is_free<C: GenMapConfig<u32> + TestKeys>(map: &GenMap<u32, C>, model: &Model<C>) {
     let retired = if C::WRAP_ON_OVERFLOW {
         model.retired
     } else {
@@ -487,7 +496,11 @@ fn assert_no_slot_is_free<C: GenMapConfig<u32>>(map: &GenMap<u32, C>, model: &Mo
     );
 }
 
-fn retire<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn retire<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     if model.live.is_empty() {
         return;
     }
@@ -498,7 +511,11 @@ fn retire<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, 
     model.retired += 1;
 }
 
-fn remove<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn remove<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     if model.live.is_empty() {
         return;
     }
@@ -509,7 +526,7 @@ fn remove<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, 
 
 /// Tries every kind of lookup with a removed, retired or detached key, none
 /// of which may find anything.
-fn look_up_invalid<C: GenMapConfig<u32>>(
+fn look_up_invalid<C: GenMapConfig<u32> + TestKeys>(
     map: &mut GenMap<u32, C>,
     model: &mut Model<C>,
     rng: &mut Rng,
@@ -531,7 +548,11 @@ fn look_up_invalid<C: GenMapConfig<u32>>(
     assert!(map.detach(key).is_none());
 }
 
-fn overwrite<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn overwrite<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     if model.live.is_empty() {
         return;
     }
@@ -543,7 +564,11 @@ fn overwrite<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C
     model.live[i].1 = value;
 }
 
-fn detach<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn detach<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     if model.live.is_empty() {
         return;
     }
@@ -553,7 +578,11 @@ fn detach<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, 
     model.detached.push(key);
 }
 
-fn attach<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn attach<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     // Now and then the key is a live or dead one instead. The map must hand
     // the value back, and `check` then confirms that nothing changed.
     if rng.chance(20) {
@@ -579,7 +608,11 @@ fn attach<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, 
     model.live.push((key, value));
 }
 
-fn release<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn release<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     // Now and then the key is a live or dead one instead. The map must refuse
     // it, and `check` then confirms that nothing changed.
     if rng.chance(20) {
@@ -605,7 +638,11 @@ fn release<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>,
 
 /// Keeps a random part of the values and changes the ones it keeps. It also
 /// checks that `retain` visits every value once, in slot order.
-fn retain<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng) {
+fn retain<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) {
     let mut visited = Vec::new();
     map.retain(|key, value| {
         let keep = rng.chance(70);
@@ -632,7 +669,7 @@ fn retain<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, 
     }
 }
 
-fn get_disjoint<C: GenMapConfig<u32>>(
+fn get_disjoint<C: GenMapConfig<u32> + TestKeys>(
     map: &mut GenMap<u32, C>,
     model: &mut Model<C>,
     rng: &mut Rng,
@@ -676,7 +713,11 @@ fn get_disjoint<C: GenMapConfig<u32>>(
 
 /// Checks the lookups by index against the model at a random index, which
 /// may be past the last slot.
-fn look_up_by_index<C: GenMapConfig<u32>>(map: &GenMap<u32, C>, model: &Model<C>, rng: &mut Rng) {
+fn look_up_by_index<C: GenMapConfig<u32> + TestKeys>(
+    map: &GenMap<u32, C>,
+    model: &Model<C>,
+    rng: &mut Rng,
+) {
     let position = rng.below(map.slots_len() + 1);
     let Some(idx) = Idx::<C>::from_usize(position) else {
         return;
@@ -695,7 +736,7 @@ fn look_up_by_index<C: GenMapConfig<u32>>(map: &GenMap<u32, C>, model: &Model<C>
 
 /// A clone, and a map that took the contents with `clone_from`, must hold
 /// the same values and hand out the same key next.
-fn compare_clones<C: GenMapConfig<u32>>(map: &GenMap<u32, C>)
+fn compare_clones<C: GenMapConfig<u32> + TestKeys>(map: &GenMap<u32, C>)
 where
     GenMap<u32, C>: Clone + Default,
 {
@@ -714,8 +755,11 @@ where
 
 /// Takes a random number of values out of a drain, then drops the drain,
 /// which removes the rest.
-fn drain<C: GenMapConfig<u32>>(map: &mut GenMap<u32, C>, model: &mut Model<C>, rng: &mut Rng)
-where
+fn drain<C: GenMapConfig<u32> + TestKeys>(
+    map: &mut GenMap<u32, C>,
+    model: &mut Model<C>,
+    rng: &mut Rng,
+) where
     C::Len: LenCheck,
 {
     let mut expected = model.live.clone();
@@ -733,7 +777,7 @@ where
 }
 
 /// Checks the whole map against the model.
-fn check<C: GenMapConfig<u32>>(map: &GenMap<u32, C>, model: &Model<C>, rng: &mut Rng)
+fn check<C: GenMapConfig<u32> + TestKeys>(map: &GenMap<u32, C>, model: &Model<C>, rng: &mut Rng)
 where
     C::Len: LenCheck,
 {

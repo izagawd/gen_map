@@ -17,27 +17,30 @@ mod storage;
 mod with_storage;
 mod zero_sized;
 
+use crate::key::PlainIdx;
 use crate::{
     DenseGenMapConfig, DenseMapSlot, DenseSecondaryMapConfig, DenseSecondaryMapSlot, GenMap,
-    GenMapConfig, KeepLen, Key, KeyConfig, KeyPiece, Len, MapConfig, MapKey, MapSlot, NewerWins,
-    NoLen, Odd, PairVec, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Split,
+    GenMapConfig, KeepLen, Key, KeyPiece, Len, MapConfig, MapKey, MapSlot, NewerWins, NoLen, Odd,
+    PairVec, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SplitKey,
 };
+use core::fmt::Debug;
+use core::hash::Hash;
 use core::marker::PhantomData;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::vec::Vec;
 
-/// The keys of this config are a [`Split`] of the two [`KeyPiece`] types it is
-/// given. Every map except a `SparseSecondaryMap` keeps its slots in a `Vec`,
-/// the dense maps keep their keys and values in a `PairVec`, and the secondary
-/// maps use `NewerWins`. It is only used as a type parameter, never created as
-/// a value.
+/// The keys of this config are [`SplitKey`]s of the two [`KeyPiece`] types it
+/// is given. Every map except a `SparseSecondaryMap` keeps its slots in a
+/// `Vec`, the dense maps keep their keys and values in a `PairVec`, and the
+/// secondary maps use `NewerWins`. It is only used as a type parameter, never
+/// created as a value.
 #[allow(dead_code)]
 pub(crate) struct Cfg<Idx, Gen>(PhantomData<(Idx, Gen)>);
 
 impl<Idx: KeyPiece, Gen: KeyPiece> MapConfig for Cfg<Idx, Gen> {
-    type KeyConfig = Split<Idx, Gen>;
+    type Key = SplitKey<Idx, Gen>;
 }
 
 impl<T, Idx: KeyPiece, Gen: KeyPiece> GenMapConfig<T> for Cfg<Idx, Gen> {
@@ -72,7 +75,7 @@ impl<T, Idx: KeyPiece, Gen: KeyPiece> crate::SparseSecondaryMapConfig<T> for Cfg
 /// the key's slot as they were.
 pub(crate) fn assert_not_detached<C: GenMapConfig<i32, Len = KeepLen>>(
     map: &mut crate::GenMap<i32, C>,
-    key: Key<crate::MapKeyConfig<C>>,
+    key: MapKey<C>,
     value: i32,
 ) {
     let len = map.len();
@@ -137,11 +140,23 @@ impl LenCheck for NoLen {
     }
 }
 
-/// The key of `K` with index `idx` and generation `generation`. Panics if
-/// the generation is even or either part does not fit the key config.
-pub(crate) fn key_from_parts<K: KeyConfig>(idx: K::Idx, generation: K::Gen) -> Key<K> {
+/// The model tests compare, sort, hash and print the keys of the maps they
+/// check, so their configs must implement `TestKeys`. Every config whose key
+/// type implements `Ord`, `Hash` and `Debug` implements it.
+pub(crate) trait TestKeys: MapConfig<Key: Ord + Hash + Debug> {}
+
+impl<C: MapConfig<Key: Ord + Hash + Debug>> TestKeys for C {}
+
+/// The key of type `K` with index `idx` and generation `generation`. Panics
+/// if the generation is even or either part does not fit the key type.
+pub(crate) fn key_from_parts<K: Key>(idx: K::Idx, generation: K::Gen) -> K {
     let generation = Odd::new(generation).unwrap();
-    Key::from_repr(K::pack(idx.into_non_max().unwrap(), generation).unwrap())
+    K::pack(idx.into_non_max().unwrap(), generation).unwrap()
+}
+
+/// Returns `true` if `key` has the largest generation the key type can hold.
+pub(crate) fn is_max_generation<K: Key>(key: K) -> bool {
+    key.generation() == K::max_generation()
 }
 
 /// Hands out numbered items and records how many times each one has been

@@ -11,7 +11,7 @@ use crate::{
     DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, MapConfig, MapKey, MapSlot, NewerWins,
     PairStorage, PairVec, PairVecIntoIter, ReserveError, ReserveStorage, SecondaryMap,
     SecondaryMapConfig, SecondaryMapSlot, SingleVec, SingleVecIntoIter, SingleVecRawParts,
-    SliceStorage, Split, SplitPair,
+    SliceStorage, SplitKey, SplitPair,
 };
 use core::cell::{Cell, RefCell};
 use core::fmt::Debug;
@@ -704,7 +704,7 @@ fn the_vecs_and_their_iterators_can_move_between_threads_when_their_allocator_ca
 struct InOwnVecs;
 
 impl MapConfig for InOwnVecs {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> GenMapConfig<T> for InOwnVecs {
@@ -734,7 +734,7 @@ impl<T> DenseSecondaryMapConfig<T> for InOwnVecs {
 struct InStdVecs;
 
 impl MapConfig for InStdVecs {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> GenMapConfig<T> for InStdVecs {
@@ -796,7 +796,7 @@ fn a_gen_map_keeps_its_slots_in_a_vec_with_an_allocator() {
 /// clones the map and checks that the map and its clone hold those values.
 fn check_secondary_map<C>(mut map: SecondaryMap<u32, C>)
 where
-    C: SecondaryMapConfig<u32, Len = KeepLen> + MapConfig<KeyConfig = Split<u32, u32>>,
+    C: SecondaryMapConfig<u32, Len = KeepLen> + MapConfig<Key = SplitKey<u32, u32>>,
     SecondaryMap<u32, C>: Clone,
 {
     let mut key_map = GenMap::<(), Cfg<u32, u32>>::new_with_config();
@@ -873,7 +873,7 @@ fn a_dense_gen_map_keeps_its_storages_in_vecs_with_an_allocator() {
 /// clones the map and checks that the map and its clone hold those values.
 fn check_dense_secondary_map<C>(mut map: DenseSecondaryMap<u32, C>)
 where
-    C: DenseSecondaryMapConfig<u32> + MapConfig<KeyConfig = Split<u32, u32>>,
+    C: DenseSecondaryMapConfig<u32> + MapConfig<Key = SplitKey<u32, u32>>,
     DenseSecondaryMap<u32, C>: Clone,
 {
     let mut key_map = GenMap::<(), Cfg<u32, u32>>::new_with_config();
