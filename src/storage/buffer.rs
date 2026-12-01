@@ -17,31 +17,6 @@ pub(crate) fn max_len<L: KeyPiece>() -> usize {
     saturating_usize(L::MAX)
 }
 
-/// Writes `count` into the length it borrows when it is dropped.
-pub(crate) struct SetLenOnDrop<'a, L: KeyPiece> {
-    len: &'a mut L,
-    /// `count` is the number of items or pairs written so far.
-    pub(crate) count: L,
-}
-
-impl<'a, L: KeyPiece> SetLenOnDrop<'a, L> {
-    /// Returns a `SetLenOnDrop` for `len` whose count starts at zero.
-    #[inline]
-    pub(crate) fn new(len: &'a mut L) -> Self {
-        Self {
-            len,
-            count: L::ZERO,
-        }
-    }
-}
-
-impl<L: KeyPiece> Drop for SetLenOnDrop<'_, L> {
-    #[inline]
-    fn drop(&mut self) {
-        *self.len = self.count;
-    }
-}
-
 /// Returns the capacity that a vec with room for `capacity` items grows to
 /// when it needs room for `required` items. The new capacity is at least
 /// twice the old one, but it is never more than `max`.

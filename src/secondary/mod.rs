@@ -18,9 +18,10 @@ use crate::map::{decrement_len, increment_len, size_hint, MapGen, MapIdx, MapKey
 use crate::parity_union::{Parity, ParityMut, ParityRef, ParityUnion};
 use crate::secondary::replace_strategy::ReplaceStrategy;
 use crate::slot::Slot;
-use crate::storage::{ClearOnUnwind, Empty, ReserveStorage, SliceStorage, WithCapacity};
+use crate::storage::{Empty, ReserveStorage, SliceStorage, WithCapacity};
 use core::fmt;
 use core::iter::{Enumerate, FusedIterator};
+use core::mem::DropGuard;
 use core::ops::{Index, IndexMut};
 use core::slice;
 
@@ -1011,9 +1012,11 @@ where
     /// storage. If a value's `clone` panics, this map is left empty.
     fn clone_from(&mut self, source: &Self) {
         self.len = Counter::zero();
-        let slots = ClearOnUnwind(&mut self.slots);
-        slots.0.clone_from(&source.slots);
-        core::mem::forget(slots);
+        // The guard empties the slots if the storage's `clone_from` panics, so
+        // that they match `len`, which is zero.
+        let mut slots = DropGuard::new(&mut self.slots, |slots| slots.clear());
+        slots.clone_from(&source.slots);
+        DropGuard::dismiss(slots);
         self.len = source.len;
     }
 }

@@ -11,6 +11,7 @@ use crate::{
     GetDisjointMutError, InsertWithError, KeepLen, Key, KeyConfig, KeyPiece, MapConfig,
     MapKeyConfig, MapSlot, NoLen, Packed, SingleVec, Split,
 };
+use core::mem::DropGuard;
 use std::vec::Vec;
 
 /// 4096 slots that each retire after eight uses, so slots retire often but
@@ -307,25 +308,6 @@ impl<C: GenMapConfig<u32>> Model<C> {
     }
 }
 
-/// Prints the seed and the step when a check fails, so the failure can be
-/// replayed.
-struct Context {
-    seed: u64,
-    step: usize,
-}
-
-impl Drop for Context {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            std::eprintln!(
-                "the model check failed at seed {} step {}",
-                self.seed,
-                self.step
-            );
-        }
-    }
-}
-
 fn run<C: GenMapConfig<u32>>(seed: u64, steps: usize)
 where
     GenMap<u32, C>: Clone + Default,
@@ -340,10 +322,16 @@ where
         next_value: 0,
         retired: 0,
     };
-    let mut context = Context { seed, step: 0 };
+    // The guard holds the current step. When a check fails, it prints the seed
+    // and the step, so the failure can be replayed.
+    let mut current_step = DropGuard::new(0, |step| {
+        if std::thread::panicking() {
+            std::eprintln!("the model check failed at seed {seed} step {step}");
+        }
+    });
 
     for step in 0..steps {
-        context.step = step;
+        *current_step = step;
         // The weights are out of a thousand.
         match rng.below(1000) {
             0..=299 => insert(&mut map, &mut model, &mut rng),

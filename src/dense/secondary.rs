@@ -17,10 +17,11 @@ use crate::parity_union::{ParityMut, ParityRef, ParityUnion};
 use crate::secondary::replace_strategy::ReplaceStrategy;
 use crate::secondary::{grow_to, key_from_parts_unchecked};
 use crate::slot::Slot;
-use crate::storage::pair::{ClearPairsOnUnwind, PairStorage, ReservePairStorage};
-use crate::storage::{ClearOnUnwind, Empty, ReserveStorage, SliceStorage, WithCapacity};
+use crate::storage::pair::{PairStorage, ReservePairStorage};
+use crate::storage::{Empty, ReserveStorage, SliceStorage, WithCapacity};
 use core::fmt;
 use core::iter::FusedIterator;
+use core::mem::DropGuard;
 use core::ops::{Index, IndexMut};
 
 /// The storage a config gives the map for its slots.
@@ -1186,12 +1187,14 @@ where
     /// this map's storages. If a value's `clone` panics, this map is left
     /// empty.
     fn clone_from(&mut self, source: &Self) {
-        let slots = ClearOnUnwind(&mut self.slots);
-        let pairs = ClearPairsOnUnwind(&mut self.pairs);
-        pairs.0.clone_from(&source.pairs);
-        slots.0.clone_from(&source.slots);
-        core::mem::forget(pairs);
-        core::mem::forget(slots);
+        // Each guard empties its storage if either `clone_from` below panics,
+        // so that the slots match the pairs.
+        let mut slots = DropGuard::new(&mut self.slots, |slots| slots.clear());
+        let mut pairs = DropGuard::new(&mut self.pairs, |pairs| pairs.clear());
+        pairs.clone_from(&source.pairs);
+        slots.clone_from(&source.slots);
+        DropGuard::dismiss(pairs);
+        DropGuard::dismiss(slots);
     }
 }
 

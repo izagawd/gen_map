@@ -1,6 +1,7 @@
-use crate::storage::{ClearOnUnwind, Empty, ReserveStorage, SliceStorage, WithCapacity};
+use crate::storage::{Empty, ReserveStorage, SliceStorage, WithCapacity};
 use core::fmt;
 use core::iter::FusedIterator;
+use core::mem::DropGuard;
 
 /// The collection a dense map keeps its keys and values in. A pair storage
 /// holds pairs of items. It keeps the first item of every pair in one
@@ -177,16 +178,6 @@ pub unsafe trait PairStorage {
 /// [`ReserveStorage`].
 pub trait ReservePairStorage: PairStorage {}
 
-/// Empties a pair storage when it is dropped, the way `ClearOnUnwind` empties a
-/// storage.
-pub(crate) struct ClearPairsOnUnwind<'a, P: PairStorage>(pub(crate) &'a mut P);
-
-impl<P: PairStorage> Drop for ClearPairsOnUnwind<'_, P> {
-    fn drop(&mut self) {
-        self.0.clear();
-    }
-}
-
 /// A [`PairStorage`] that keeps each slice in a [`SliceStorage`] of its own.
 /// It lets a dense map keep its keys and values in any slice storage, such as
 /// an `ArrayVec`.
@@ -308,12 +299,13 @@ impl<A: SliceStorage + Clone, B: SliceStorage + Clone> Clone for SplitPair<A, B>
     /// with its own `clone_from`. If either one panics, `clone_from` empties
     /// both storages, so they never end up at different lengths.
     fn clone_from(&mut self, source: &Self) {
-        let first = ClearOnUnwind(&mut self.first);
-        let second = ClearOnUnwind(&mut self.second);
-        first.0.clone_from(&source.first);
-        second.0.clone_from(&source.second);
-        core::mem::forget(first);
-        core::mem::forget(second);
+        // Each guard empties its storage if either `clone_from` below panics.
+        let mut first = DropGuard::new(&mut self.first, |first| first.clear());
+        let mut second = DropGuard::new(&mut self.second, |second| second.clear());
+        first.clone_from(&source.first);
+        second.clone_from(&source.second);
+        DropGuard::dismiss(first);
+        DropGuard::dismiss(second);
     }
 }
 
@@ -408,18 +400,10 @@ unsafe impl<A: SliceStorage, B: SliceStorage> PairStorage for SplitPair<A, B> {
     }
 
     fn clear(&mut self) {
-        /// Clears the storage of the second slice when it goes out of scope,
-        /// which also happens while a panic from clearing the storage of the
-        /// first slice unwinds.
-        struct ClearOnDrop<'a, S: SliceStorage>(&'a mut S);
-
-        impl<S: SliceStorage> Drop for ClearOnDrop<'_, S> {
-            fn drop(&mut self) {
-                self.0.clear();
-            }
-        }
-
-        let _second = ClearOnDrop(&mut self.second);
+        // The guard clears the storage of the second slice when it goes out of
+        // scope, which also happens while a panic from clearing the storage of
+        // the first slice unwinds.
+        let _second = DropGuard::new(&mut self.second, |second| second.clear());
         self.first.clear();
     }
 
