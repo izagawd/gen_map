@@ -2,7 +2,7 @@ use crate::error::ReserveError;
 use crate::key::piece::KeyPiece;
 use crate::storage::buffer::{
     allocate_layout, deallocate_layout, grown_capacity, max_len, reallocate_layout,
-    saturating_usize, SetLenOnDrop,
+    saturating_usize,
 };
 use crate::storage::pair::{PairStorage, ReservePairStorage};
 use crate::storage::{Empty, WithCapacity};
@@ -10,7 +10,7 @@ use alloc::alloc::{Allocator, Global, Layout};
 use core::fmt;
 use core::iter::FusedIterator;
 use core::marker::PhantomData;
-use core::mem::{size_of, ManuallyDrop};
+use core::mem::{size_of, DropGuard, ManuallyDrop};
 use core::ptr::{self, NonNull};
 use core::slice;
 
@@ -117,22 +117,12 @@ const fn second_at_start<A, B>() -> bool {
 /// The first `len` items of both slices must be initialized, and nothing may
 /// use them afterwards.
 unsafe fn drop_items<A, B>(first: *mut A, second: *mut B, len: usize) {
-    /// Drops the items in `items` when it goes out of scope.
-    struct DropOnExit<T> {
-        items: *mut [T],
-    }
-
-    impl<T> Drop for DropOnExit<T> {
-        fn drop(&mut self) {
-            // SAFETY: the caller of `drop_items` promises that these items
-            // are initialized and that nothing uses them afterwards.
-            unsafe { ptr::drop_in_place(self.items) };
-        }
-    }
-
-    let _second = DropOnExit {
-        items: ptr::slice_from_raw_parts_mut(second, len),
-    };
+    // The guard drops the items of the second slice when it goes out of scope.
+    let _second = DropGuard::new(ptr::slice_from_raw_parts_mut(second, len), |items| {
+        // SAFETY: the caller of `drop_items` promises that these items are
+        // initialized and that nothing uses them afterwards.
+        unsafe { ptr::drop_in_place(items) };
+    });
     // SAFETY: the caller promises that these items are initialized and that
     // nothing uses them afterwards.
     unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(first, len)) };
@@ -556,46 +546,30 @@ impl<A, B, L: KeyPiece, Alloc: Allocator> PairVec<A, B, L, Alloc> {
         A: Clone,
         B: Clone,
     {
-        /// Drops the first items that have no second item yet when it is
-        /// dropped. Its `set_len` then sets the length to the number of whole
-        /// pairs.
-        struct DropUnpaired<'a, A, L: KeyPiece> {
-            /// The count of `set_len` is the number of second items written,
-            /// which is the number of whole pairs.
-            set_len: SetLenOnDrop<'a, L>,
-            firsts: *mut A,
-            /// `first_count` is the number of first items written.
-            first_count: usize,
-        }
-
-        impl<A, L: KeyPiece> Drop for DropUnpaired<'_, A, L> {
-            fn drop(&mut self) {
-                let pairs = saturating_usize(self.set_len.count);
-                let unpaired = ptr::slice_from_raw_parts_mut(
-                    self.firsts.wrapping_add(pairs),
-                    self.first_count - pairs,
-                );
-                // SAFETY: the first items from position `pairs` up to
-                // `first_count` were written and belong to no pair, and
-                // nothing uses them after this.
-                unsafe { ptr::drop_in_place(unpaired) };
-            }
-        }
-
         debug_assert!(self.buffer.len == L::ZERO);
         debug_assert!(source.buffer.len() <= self.buffer.capacity());
         let firsts = self.buffer.first.as_ptr();
         let seconds = self.buffer.second.as_ptr();
-        let mut guard = DropUnpaired {
-            set_len: SetLenOnDrop::new(&mut self.buffer.len),
-            firsts,
-            first_count: 0,
-        };
+        // The guard holds the number of whole pairs written and the number of
+        // first items written. When it is dropped, it sets the length to the
+        // number of whole pairs and drops the first items that have no second
+        // item yet.
+        let mut written = DropGuard::new((L::ZERO, 0), |(pair_count, first_count)| {
+            self.buffer.len = pair_count;
+            let pairs = saturating_usize(pair_count);
+            let unpaired =
+                ptr::slice_from_raw_parts_mut(firsts.wrapping_add(pairs), first_count - pairs);
+            // SAFETY: the first items from position `pairs` up to `first_count`
+            // were written and belong to no pair, and nothing uses them after
+            // this.
+            unsafe { ptr::drop_in_place(unpaired) };
+        });
+        let (pair_count, first_count) = &mut *written;
         for (position, first) in source.first_slice().iter().enumerate() {
             // SAFETY: the caller promises room for every pair of `source`, so
             // the first slice has room for an item at `position`.
             unsafe { firsts.add(position).write(first.clone()) };
-            guard.first_count = position + 1;
+            *first_count = position + 1;
         }
         for (position, second) in source.second_slice().iter().enumerate() {
             // SAFETY: the caller promises room for every pair of `source`, so
@@ -603,7 +577,7 @@ impl<A, B, L: KeyPiece, Alloc: Allocator> PairVec<A, B, L, Alloc> {
             unsafe { seconds.add(position).write(second.clone()) };
             // The count is below the capacity, which is a value of the length
             // type, so adding one does not wrap.
-            guard.set_len.count = guard.set_len.count.wrapping_add(L::ONE);
+            *pair_count = pair_count.wrapping_add(L::ONE);
         }
     }
 }

@@ -1,7 +1,7 @@
 use crate::error::ReserveError;
 use crate::key::piece::KeyPiece;
 use crate::storage::buffer::{
-    allocate, deallocate, grown_capacity, max_len, reallocate, saturating_usize, SetLenOnDrop,
+    allocate, deallocate, grown_capacity, max_len, reallocate, saturating_usize,
 };
 use crate::storage::{Empty, ReserveStorage, SliceStorage, WithCapacity};
 use alloc::alloc::{Allocator, Global};
@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::iter::FusedIterator;
 use core::marker::PhantomData;
-use core::mem::{size_of, ManuallyDrop};
+use core::mem::{size_of, DropGuard, ManuallyDrop};
 use core::ops::{Deref, DerefMut};
 use core::ptr::{self, NonNull};
 use core::slice;
@@ -359,14 +359,16 @@ impl<T, L: KeyPiece, A: Allocator> SingleVec<T, L, A> {
         debug_assert!(self.buffer.len == L::ZERO);
         debug_assert!(source.buffer.len() <= self.buffer.capacity());
         let pointer = self.buffer.pointer.as_ptr();
-        let mut set_len = SetLenOnDrop::new(&mut self.buffer.len);
+        // The guard holds the number of items written so far, and it sets the
+        // length to that number when it is dropped.
+        let mut count = DropGuard::new(L::ZERO, |count| self.buffer.len = count);
         for (position, item) in source.iter().enumerate() {
             // SAFETY: the caller promises room for every item of `source`, so
             // the buffer has room for an item at `position`.
             unsafe { pointer.add(position).write(item.clone()) };
             // The count is below the capacity, which is a value of the length
             // type, so adding one does not wrap.
-            set_len.count = set_len.count.wrapping_add(L::ONE);
+            *count = count.wrapping_add(L::ONE);
         }
     }
 }

@@ -12,9 +12,10 @@ use crate::len::sealed::Counter;
 use crate::len::{KeepLen, Len};
 use crate::parity_union::{Parity, ParityMut, ParityRef, ParityUnion};
 use crate::slot::Slot;
-use crate::storage::{ClearOnUnwind, Empty, ReserveStorage, SliceStorage, WithCapacity};
+use crate::storage::{Empty, ReserveStorage, SliceStorage, WithCapacity};
 use core::fmt;
 use core::iter::{Enumerate, FusedIterator};
+use core::mem::DropGuard;
 use core::ops::{Index, IndexMut};
 
 /// The key config that a map config `C` picks for its keys.
@@ -1634,9 +1635,11 @@ where
     fn clone_from(&mut self, source: &Self) {
         self.next_free = no_slot::<C>();
         self.len = Counter::zero();
-        let slots = ClearOnUnwind(&mut self.slots);
-        slots.0.clone_from(&source.slots);
-        core::mem::forget(slots);
+        // The guard empties the slots if the storage's `clone_from` panics, so
+        // that they match `next_free` and `len`, which describe an empty map.
+        let mut slots = DropGuard::new(&mut self.slots, |slots| slots.clear());
+        slots.clone_from(&source.slots);
+        DropGuard::dismiss(slots);
         self.next_free = source.next_free;
         self.len = source.len;
     }
