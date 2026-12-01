@@ -192,7 +192,7 @@ pub trait ReservePairStorage: PairStorage {}
 ///
 /// ```
 /// use gen_map::{
-///     DenseGenMap, DenseGenMapConfig, DenseMapSlot, MapConfig, MapKey, Split, SplitPair,
+///     DenseGenMap, DenseGenMapConfig, DenseMapSlot, MapConfig, MapKey, SplitKey, SplitPair,
 /// };
 ///
 /// /// Maps with this config keep their keys in one `Vec` and their values in
@@ -200,7 +200,7 @@ pub trait ReservePairStorage: PairStorage {}
 /// struct TwoVecs;
 ///
 /// impl MapConfig for TwoVecs {
-///     type KeyConfig = Split<u32, u32>;
+///     type Key = SplitKey<u32, u32>;
 /// }
 ///
 /// impl<T> DenseGenMapConfig<T> for TwoVecs {

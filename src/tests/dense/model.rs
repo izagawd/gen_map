@@ -4,13 +4,13 @@
 //! results and hold the same keys and values.
 
 use crate::tests::model::Rng;
-use crate::tests::{key_from_parts, Cfg};
+use crate::tests::{key_from_parts, Cfg, TestKeys};
 use crate::{
     u1, DenseGenMap, DenseGenMapConfig, DenseMapSlot, DenseSecondaryMap, DenseSecondaryMapConfig,
     DenseSecondaryMapSlot, ExistingWins, FullError, GenMap, GenMapConfig, InsertError,
-    InsertWithError, KeepLen, Key, KeyPiece, MapConfig, MapIdx, MapKey, MapKeyConfig, MapSlot,
-    Packed, PairVec, SecondaryInsertError, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot,
-    SingleVec, Split, SplitPair,
+    InsertWithError, KeepLen, KeyPiece, MapConfig, MapIdx, MapKey, MapSlot, PackedKey, PairVec,
+    SecondaryInsertError, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SingleVec, SplitKey,
+    SplitPair,
 };
 use std::vec::Vec;
 
@@ -18,7 +18,7 @@ use std::vec::Vec;
 struct Wrap4;
 
 impl MapConfig for Wrap4 {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for Wrap4 {
@@ -31,7 +31,7 @@ impl<T> GenMapConfig<T> for Wrap4 {
 struct DenseWrap4;
 
 impl MapConfig for DenseWrap4 {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> DenseGenMapConfig<T> for DenseWrap4 {
@@ -45,7 +45,7 @@ impl<T> DenseGenMapConfig<T> for DenseWrap4 {
 struct Keep;
 
 impl MapConfig for Keep {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 impl<T> SecondaryMapConfig<T> for Keep {
@@ -66,7 +66,7 @@ impl<T> DenseSecondaryMapConfig<T> for Keep {
 struct Tiny;
 
 impl MapConfig for Tiny {
-    type KeyConfig = Packed<u8, 4>;
+    type Key = PackedKey<u8, 4>;
 }
 
 impl<T> GenMapConfig<T> for Tiny {
@@ -84,7 +84,7 @@ impl<T> DenseGenMapConfig<T> for Tiny {
 struct U1Wrap;
 
 impl MapConfig for U1Wrap {
-    type KeyConfig = Split<u8, u1>;
+    type Key = SplitKey<u8, u1>;
 }
 
 impl<T> GenMapConfig<T> for U1Wrap {
@@ -105,7 +105,7 @@ impl<T> DenseGenMapConfig<T> for U1Wrap {
 struct U1Everything;
 
 impl MapConfig for U1Everything {
-    type KeyConfig = Split<u1, u1>;
+    type Key = SplitKey<u1, u1>;
 }
 
 impl<T> GenMapConfig<T> for U1Everything {
@@ -127,7 +127,7 @@ struct Spill;
 
 #[cfg(feature = "smallvec")]
 impl MapConfig for Spill {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 #[cfg(feature = "smallvec")]
@@ -163,7 +163,7 @@ struct Inline;
 
 #[cfg(feature = "arrayvec")]
 impl MapConfig for Inline {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 #[cfg(feature = "arrayvec")]
@@ -320,8 +320,8 @@ fn keeps(value: u32) -> bool {
 
 fn run_gen<G, D>(seed: u64, steps: usize)
 where
-    G: GenMapConfig<u32, Len = KeepLen>,
-    D: DenseGenMapConfig<u32, KeyConfig = G::KeyConfig>,
+    G: GenMapConfig<u32, Len = KeepLen> + TestKeys,
+    D: DenseGenMapConfig<u32, Key = G::Key>,
     GenMap<u32, G>: Default,
     DenseGenMap<u32, D>: Default,
 {
@@ -330,7 +330,7 @@ where
     let mut sparse = GenMap::<u32, G>::default();
     let mut dense = DenseGenMap::<u32, D>::default();
     // Every key either map has handed out, valid or not.
-    let mut known: Vec<Key<MapKeyConfig<G>>> = Vec::new();
+    let mut known: Vec<MapKey<G>> = Vec::new();
     for (step, value) in (0..steps).zip(1u32..) {
         let context = (seed, step);
         match rng.below(100) {
@@ -569,11 +569,11 @@ where
 fn check_gen<G, D>(
     sparse: &GenMap<u32, G>,
     dense: &DenseGenMap<u32, D>,
-    known: &[Key<MapKeyConfig<G>>],
+    known: &[MapKey<G>],
     context: (u64, usize),
 ) where
-    G: GenMapConfig<u32, Len = KeepLen>,
-    D: DenseGenMapConfig<u32, KeyConfig = G::KeyConfig>,
+    G: GenMapConfig<u32, Len = KeepLen> + TestKeys,
+    D: DenseGenMapConfig<u32, Key = G::Key>,
 {
     assert_eq!(sparse.len(), dense.len(), "{context:?}");
     assert_eq!(sparse.slots_len(), dense.slots_len(), "{context:?}");
@@ -636,15 +636,15 @@ impl<S> From<Result<Option<u32>, SecondaryInsertError<u32, S>>> for Outcome {
 
 fn run_secondary<S, D>(seed: u64, steps: usize)
 where
-    S: SecondaryMapConfig<u32, KeyConfig = Split<u8, u8>, Len = KeepLen>,
-    D: DenseSecondaryMapConfig<u32, KeyConfig = Split<u8, u8>>,
+    S: SecondaryMapConfig<u32, Key = SplitKey<u8, u8>, Len = KeepLen>,
+    D: DenseSecondaryMapConfig<u32, Key = SplitKey<u8, u8>>,
     SecondaryMap<u32, S>: Default,
     DenseSecondaryMap<u32, D>: Default,
 {
     let mut rng = Rng(seed);
     let mut sparse = SecondaryMap::<u32, S>::default();
     let mut dense = DenseSecondaryMap::<u32, D>::default();
-    let mut known: Vec<Key<Split<u8, u8>>> = Vec::new();
+    let mut known: Vec<SplitKey<u8, u8>> = Vec::new();
     for (step, value) in (0..steps).zip(1u32..) {
         let context = (seed, step);
         match rng.below(100) {
@@ -658,7 +658,7 @@ where
                     rng.below(20) as u8
                 };
                 let generation = 1 + 2 * rng.below(5) as u8;
-                let key = key_from_parts::<Split<u8, u8>>(idx, generation);
+                let key = key_from_parts::<SplitKey<u8, u8>>(idx, generation);
                 if !known.contains(&key) {
                     known.push(key);
                 }
@@ -825,11 +825,11 @@ where
 fn check_secondary<S, D>(
     sparse: &SecondaryMap<u32, S>,
     dense: &DenseSecondaryMap<u32, D>,
-    known: &[Key<Split<u8, u8>>],
+    known: &[SplitKey<u8, u8>],
     context: (u64, usize),
 ) where
-    S: SecondaryMapConfig<u32, KeyConfig = Split<u8, u8>, Len = KeepLen>,
-    D: DenseSecondaryMapConfig<u32, KeyConfig = Split<u8, u8>>,
+    S: SecondaryMapConfig<u32, Key = SplitKey<u8, u8>, Len = KeepLen>,
+    D: DenseSecondaryMapConfig<u32, Key = SplitKey<u8, u8>>,
 {
     assert_eq!(sparse.len(), dense.len(), "{context:?}");
     assert_eq!(sparse.slots_len(), dense.slots_len(), "{context:?}");

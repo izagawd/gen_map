@@ -1,5 +1,5 @@
 use crate::tests::Cfg;
-use crate::{FullError, GenMap, InsertError, InsertWithError};
+use crate::{FullError, GenMap, InsertError, InsertWithError, Key};
 use std::collections::TryReserveError;
 use std::string::{String, ToString};
 

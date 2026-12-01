@@ -1,10 +1,11 @@
-use crate::config::KeyConfig;
 use crate::key::parity::Odd;
 use crate::key::piece::KeyPiece;
+use crate::key::Key;
+use core::fmt;
 
-/// Stores the index and the generation as two fields, so a key is as large
-/// as the two put together, plus any padding their alignment needs. A key
-/// can hold any index of type `Idx` except the largest one, and any odd
+/// A `SplitKey` stores its index and its generation as two fields, so it is
+/// as large as the two put together, plus any padding their alignment needs.
+/// It can hold any index of type `Idx` except the largest one, and any odd
 /// generation of type `Gen`.
 ///
 /// `Idx` and `Gen` can each be [`u1`](crate::u1), any unsigned integer from
@@ -13,29 +14,33 @@ use crate::key::piece::KeyPiece;
 /// value. A `u1` generation takes no space either, because one is the only odd
 /// `u1`.
 ///
+/// Keys of this type are ordered by index, then by generation.
+///
 /// # Examples
 ///
 /// ```
-/// use gen_map::{u1, Key, Split};
+/// use gen_map::{u1, SplitKey};
 ///
-/// assert_eq!(core::mem::size_of::<Key<Split<u16, u16>>>(), 4);
-/// assert_eq!(core::mem::size_of::<Key<Split>>(), 8);
-/// assert_eq!(core::mem::size_of::<Key<Split<u32, u1>>>(), 4);
-/// assert_eq!(core::mem::size_of::<Key<Split<u1, u32>>>(), 4);
+/// assert_eq!(core::mem::size_of::<SplitKey<u16, u16>>(), 4);
+/// assert_eq!(core::mem::size_of::<SplitKey>(), 8);
+/// assert_eq!(core::mem::size_of::<SplitKey<u32, u1>>(), 4);
+/// assert_eq!(core::mem::size_of::<SplitKey<u1, u32>>(), 4);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Split<Idx: KeyPiece = u32, Gen: KeyPiece = u32> {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SplitKey<Idx: KeyPiece = u32, Gen: KeyPiece = u32> {
+    /// `idx` is declared before `generation`, so the derived `Ord` orders
+    /// keys by index and then by generation.
     idx: Idx::NonMax,
     /// An odd generation is never zero, and an [`Odd`] stores it as
-    /// `Gen::NonZero`. Unless `Gen` is `u1`, that `NonZero` gives `Option<Key>`
-    /// the size of `Key`.
+    /// `Gen::NonZero`. Unless `Gen` is `u1`, that `NonZero` gives
+    /// `Option<SplitKey>` the size of `SplitKey`.
     generation: Odd<Gen>,
 }
 
 // SAFETY: `pack_unchecked` stores the index and the generation in two fields,
 // and `idx` and `generation` return those fields unchanged. The fields are
-// private, so a `Split` only comes from `pack_unchecked`.
-unsafe impl<Idx: KeyPiece, Gen: KeyPiece> KeyConfig for Split<Idx, Gen> {
+// private, so a `SplitKey` only comes from `pack_unchecked`.
+unsafe impl<Idx: KeyPiece, Gen: KeyPiece> Key for SplitKey<Idx, Gen> {
     type Idx = Idx;
     type Gen = Gen;
 
@@ -67,48 +72,59 @@ unsafe impl<Idx: KeyPiece, Gen: KeyPiece> KeyConfig for Split<Idx, Gen> {
     }
 }
 
-/// Stores the index and the generation in the bits of one integer `R`, so a
-/// key is as large as `R`. The low `GEN_BITS` bits hold the generation and
-/// the bits above them hold the index.
+impl<Idx: KeyPiece, Gen: KeyPiece> fmt::Debug for SplitKey<Idx, Gen> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SplitKey")
+            .field("idx", &self.idx)
+            .field("generation", &self.generation.get())
+            .finish()
+    }
+}
+
+/// A `PackedKey` stores its index and its generation in the bits of one
+/// integer `R`, so it is as large as `R`. The low `GEN_BITS` bits hold the
+/// generation and the bits above them hold the index.
 ///
 /// `R` can be `u8`, `u16`, `u32`, `u64` or `u128`. It cannot be `usize`,
-/// because `Packed` picks its index and generation types from the number of
-/// bits in `R`, and the number of bits in a `usize` depends on the target. To
-/// get keys the size of a pointer, pick `u32` or `u64` for `R` with
+/// because `PackedKey` picks its index and generation types from the number
+/// of bits in `R`, and the number of bits in a `usize` depends on the target.
+/// To get keys the size of a pointer, pick `u32` or `u64` for `R` with
 /// `cfg(target_pointer_width)`. `GEN_BITS` must be at least one and less than
-/// the bits of `R`. A `Packed` that breaks these rules does not implement
-/// [`KeyConfig`].
+/// the bits of `R`. A `PackedKey` that breaks these rules does not implement
+/// [`Key`].
 ///
 /// The index type is the smallest unsigned integer with at least
 /// `R::BITS - GEN_BITS` bits, and the generation type is the smallest one
 /// with at least `GEN_BITS` bits.
 ///
-/// | Key config | Index type | Generation type |
+/// | Key type | Index type | Generation type |
 /// | --- | --- | --- |
-/// | `Packed<u16, 4>` | `u16` | `u8` |
-/// | `Packed<u32, 8>` | `u32` | `u8` |
-/// | `Packed<u32, 16>` | `u16` | `u16` |
-/// | `Packed<u64, 40>` | `u32` | `u64` |
+/// | `PackedKey<u16, 4>` | `u16` | `u8` |
+/// | `PackedKey<u32, 8>` | `u32` | `u8` |
+/// | `PackedKey<u32, 16>` | `u16` | `u16` |
+/// | `PackedKey<u64, 40>` | `u32` | `u64` |
 ///
 /// The largest generation is `(1 << GEN_BITS) - 1`. The largest index is
 /// `(1 << (R::BITS - GEN_BITS)) - 1`, except when the index bits fill the
-/// whole index type, as in `Packed<u32, 16>`. That value is then the largest
-/// value of the index type, which no key can hold, so the largest index is one
-/// less. When a value is removed from a slot that has the largest generation,
-/// the slot retires or its generation wraps back to zero, as the
+/// whole index type, as in `PackedKey<u32, 16>`. That value is then the
+/// largest value of the index type, which no key can hold, so the largest
+/// index is one less. When a value is removed from a slot that has the largest
+/// generation, the slot retires or its generation wraps back to zero, as the
 /// `WRAP_ON_OVERFLOW` of the map's config decides.
+///
+/// Keys of this type are ordered by index, then by generation.
 ///
 /// # Examples
 ///
 /// ```
-/// use gen_map::{GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapSlot, Packed};
+/// use gen_map::{GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapSlot, PackedKey};
 ///
 /// /// Maps with this config hand out four byte keys with 24 bits of index
 /// /// and 8 bits of generation.
 /// struct Compact;
 ///
 /// impl MapConfig for Compact {
-///     type KeyConfig = Packed<u32, 8>;
+///     type Key = PackedKey<u32, 8>;
 /// }
 ///
 /// impl<T> GenMapConfig<T> for Compact {
@@ -119,32 +135,34 @@ unsafe impl<Idx: KeyPiece, Gen: KeyPiece> KeyConfig for Split<Idx, Gen> {
 /// let mut map = GenMap::<&str, Compact>::new_with_config();
 /// let key = map.insert("a");
 /// assert_eq!(core::mem::size_of_val(&key), 4);
-/// assert_eq!(core::mem::size_of::<Option<Key<Packed<u32, 8>>>>(), 4);
+/// assert_eq!(core::mem::size_of::<Option<PackedKey<u32, 8>>>(), 4);
 /// // `idx` returns a `NonMax<u32>`, and its `get` returns the `u32`.
 /// assert_eq!(key.idx().get(), 0);
 /// // `generation` returns an `Odd<u8>`. Its `get` returns a `NonZero<u8>`,
 /// // and that type's `get` returns the `u8`.
 /// assert_eq!(key.generation().get().get(), 1);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Packed<R: KeyPiece, const GEN_BITS: u32>(
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PackedKey<R: KeyPiece, const GEN_BITS: u32>(
     /// Every generation that `pack_unchecked` packs is odd, so the lowest bit
     /// is always set and the integer is never zero. Storing it as a
-    /// `NonZero` makes `Option<Key>` the same size as `Key`.
+    /// `NonZero` makes `Option<PackedKey>` the same size as `PackedKey`. The
+    /// index sits in the bits above the generation, so the derived `Ord`
+    /// orders keys by index and then by generation.
     R::NonZero,
 );
 
 mod sealed {
     use crate::key::piece::KeyPiece;
 
-    /// The index and generation types of a [`Packed`](super::Packed) key
-    /// config. It is only implemented when `R` is `u8`, `u16`, `u32`, `u64`
-    /// or `u128` and `GEN_BITS` is at least one and less than the bits of
-    /// `R`, so any other `Packed` is not a key config.
+    /// The index and generation types of a [`PackedKey`](super::PackedKey).
+    /// It is only implemented when `R` is `u8`, `u16`, `u32`, `u64` or `u128`
+    /// and `GEN_BITS` is at least one and less than the bits of `R`, so any
+    /// other `PackedKey` is not a key type.
     #[diagnostic::on_unimplemented(
-        message = "`{Self}` is not a key config",
-        label = "not a key config",
-        note = "`Packed<R, GEN_BITS>` needs `R` to be `u8`, `u16`, `u32`, `u64` or `u128`, and `GEN_BITS` to be at least 1 and less than the bits of `R`"
+        message = "`{Self}` is not a key type",
+        label = "not a key type",
+        note = "`PackedKey<R, GEN_BITS>` needs `R` to be `u8`, `u16`, `u32`, `u64` or `u128`, and `GEN_BITS` to be at least 1 and less than the bits of `R`"
     )]
     pub trait PackedParts {
         /// The smallest unsigned integer with at least as many bits as the
@@ -157,9 +175,9 @@ mod sealed {
     }
 }
 
-/// Hands `$callback` the table of every [`Packed`] key config. The table has
-/// a block for each `R`. Each line in a block gives an index type and a
-/// generation type, and then every `GEN_BITS` that gets those two types.
+/// Hands `$callback` the table of every [`PackedKey`] that is a key type. The
+/// table has a block for each `R`. Each line in a block gives an index type
+/// and a generation type, and then every `GEN_BITS` that gets those two types.
 macro_rules! packed_table {
     ($callback:ident) => {
         $callback! {
@@ -204,12 +222,12 @@ macro_rules! packed_table {
     };
 }
 
-/// Implements `PackedParts` for every `Packed` key config in the table that
+/// Implements `PackedParts` for every `PackedKey` in the table that
 /// `packed_table` hands it.
 macro_rules! impl_packed_parts {
     ($($r:ty { $($idx:ty, $gen:ty => $($gen_bits:literal)*;)* })*) => {
         $($($(
-            impl sealed::PackedParts for Packed<$r, $gen_bits> {
+            impl sealed::PackedParts for PackedKey<$r, $gen_bits> {
                 type Index = $idx;
                 type Generation = $gen;
             }
@@ -224,21 +242,21 @@ pub(crate) use packed_table;
 
 /// Fails to compile when `GEN_BITS` is zero or not less than the bits of
 /// `R`, or when the index or generation type has fewer bits than its field.
-/// Every `Packed` key config passes, so the check only guards the unsafe
+/// Every `PackedKey` in the table passes, so the check only guards the unsafe
 /// code below against a wrong line in the table. The `const` block is
 /// evaluated for each set of types it is used with.
 #[inline(always)]
 fn check_packed<Idx: KeyPiece, Gen: KeyPiece, R: KeyPiece, const GEN_BITS: u32>() {
     const {
-        assert!(GEN_BITS >= 1, "Packed needs at least one generation bit");
-        assert!(GEN_BITS < R::BITS, "Packed needs at least one index bit");
+        assert!(GEN_BITS >= 1, "PackedKey needs at least one generation bit");
+        assert!(GEN_BITS < R::BITS, "PackedKey needs at least one index bit");
         assert!(
             Gen::BITS >= GEN_BITS,
-            "the generation type of a Packed key config has fewer bits than GEN_BITS"
+            "the generation type of a PackedKey has fewer bits than GEN_BITS"
         );
         assert!(
             Idx::BITS >= R::BITS - GEN_BITS,
-            "the index type of a Packed key config has fewer bits than the index field"
+            "the index type of a PackedKey has fewer bits than the index field"
         );
     }
 }
@@ -252,10 +270,10 @@ const fn low_bits(bits: u32) -> u128 {
 }
 
 // SAFETY: the two parts are put in bit fields that do not overlap and are
-// read back from the same fields. The field is private, so a `Packed` only
+// read back from the same fields. The field is private, so a `PackedKey` only
 // comes from `pack_unchecked`, which only packs parts that fit, with an odd
 // generation.
-unsafe impl<R: KeyPiece, const GEN_BITS: u32> KeyConfig for Packed<R, GEN_BITS>
+unsafe impl<R: KeyPiece, const GEN_BITS: u32> Key for PackedKey<R, GEN_BITS>
 where
     Self: sealed::PackedParts,
 {
@@ -311,7 +329,7 @@ where
     fn idx(self) -> <Self::Idx as KeyPiece>::NonMax {
         check_packed::<Self::Idx, Self::Gen, R, GEN_BITS>();
         // SAFETY: the index field has at most as many bits as the index
-        // type, which the check makes sure of. A `Packed` only comes from
+        // type, which the check makes sure of. A `PackedKey` only comes from
         // `pack_unchecked`, which only packs an index of at most `max_idx`,
         // and `max_idx` is below the largest value of the index type.
         unsafe {
@@ -324,7 +342,7 @@ where
     fn generation(self) -> Odd<Self::Gen> {
         check_packed::<Self::Idx, Self::Gen, R, GEN_BITS>();
         // SAFETY: the generation field has at most as many bits as the
-        // generation type, which the check makes sure of. A `Packed` only
+        // generation type, which the check makes sure of. A `PackedKey` only
         // comes from `pack_unchecked`, which puts an odd generation in the
         // lowest bits, so the generation read here is odd.
         unsafe {
@@ -332,5 +350,17 @@ where
                 R::from_non_zero(self.0).into_u128() & low_bits(GEN_BITS),
             ))
         }
+    }
+}
+
+impl<R: KeyPiece, const GEN_BITS: u32> fmt::Debug for PackedKey<R, GEN_BITS>
+where
+    Self: sealed::PackedParts,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackedKey")
+            .field("idx", &self.idx())
+            .field("generation", &self.generation().get())
+            .finish()
     }
 }

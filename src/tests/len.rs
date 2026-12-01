@@ -4,8 +4,8 @@
 
 use super::DropTracker;
 use crate::{
-    GenMap, GenMapConfig, GenMapRawParts, KeepLen, Len, MapConfig, MapSlot, NewerWins, NoLen,
-    SecondaryMap, SecondaryMapConfig, SecondaryMapRawParts, SecondaryMapSlot, Split,
+    GenMap, GenMapConfig, GenMapRawParts, KeepLen, Key, Len, MapConfig, MapSlot, NewerWins, NoLen,
+    SecondaryMap, SecondaryMapConfig, SecondaryMapRawParts, SecondaryMapSlot, SplitKey,
 };
 use core::marker::PhantomData;
 use core::mem::size_of;
@@ -19,7 +19,7 @@ use std::vec::Vec;
 struct Wide<L>(PhantomData<L>);
 
 impl<L: Len> MapConfig for Wide<L> {
-    type KeyConfig = Split<u64, u64>;
+    type Key = SplitKey<u64, u64>;
 }
 
 impl<T, L: Len> GenMapConfig<T> for Wide<L> {

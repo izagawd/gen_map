@@ -3,10 +3,10 @@
 use crate::tests::model::Rng;
 use crate::tests::{key_from_parts, Bomb, Cfg, CloneBomb, DropItem, DropTracker, LenCheck};
 use crate::{
-    u1, DefaultKeyConfig, Even, ExistingWins, GenMap, GenMapConfig, GetDisjointMutAtError,
-    GetDisjointMutError, KeepLen, Key, KeyConfig, KeyPiece, MapConfig, MapKeyConfig, MapSlot,
-    NewerWins, NoLen, Odd, Packed, ParityUnion, ReplaceStrategy, SecondaryInsertError,
-    SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Slot, Split,
+    u1, DefaultKey, Even, ExistingWins, GenMap, GenMapConfig, GetDisjointMutAtError,
+    GetDisjointMutError, KeepLen, Key, KeyPiece, MapConfig, MapKey, MapSlot, NewerWins, NoLen, Odd,
+    PackedKey, ParityUnion, ReplaceStrategy, SecondaryInsertError, SecondaryMap,
+    SecondaryMapConfig, SecondaryMapSlot, Slot, SplitKey,
 };
 use core::marker::PhantomData;
 use std::collections::HashMap;
@@ -19,7 +19,7 @@ use std::vec::Vec;
 struct Keep;
 
 impl MapConfig for Keep {
-    type KeyConfig = DefaultKeyConfig;
+    type Key = DefaultKey;
 }
 
 impl<T> SecondaryMapConfig<T> for Keep {
@@ -33,7 +33,7 @@ impl<T> SecondaryMapConfig<T> for Keep {
 struct Wrap4;
 
 impl MapConfig for Wrap4 {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for Wrap4 {
@@ -46,10 +46,10 @@ impl<T> GenMapConfig<T> for Wrap4 {
 struct With<R>(PhantomData<R>);
 
 impl<R> MapConfig for With<R> {
-    type KeyConfig = MapKeyConfig<Wrap4>;
+    type Key = MapKey<Wrap4>;
 }
 
-impl<T, R: ReplaceStrategy<MapKeyConfig<Wrap4>>> SecondaryMapConfig<T> for With<R> {
+impl<T, R: ReplaceStrategy<MapKey<Wrap4>>> SecondaryMapConfig<T> for With<R> {
     type ReplaceStrategy = R;
     type Len = KeepLen;
     type Storage = Vec<SecondaryMapSlot<T, Self>>;
@@ -57,7 +57,7 @@ impl<T, R: ReplaceStrategy<MapKeyConfig<Wrap4>>> SecondaryMapConfig<T> for With<
 
 /// Two keys for the same index. The first is from before the `GenMap`
 /// reused the slot, and the second is the newer key it handed out after.
-fn reused_keys() -> (Key, Key) {
+fn reused_keys() -> (DefaultKey, DefaultKey) {
     let mut keys = GenMap::new();
     let old = keys.insert(());
     keys.remove(old);
@@ -68,7 +68,7 @@ fn reused_keys() -> (Key, Key) {
 
 /// The key a slot had just before its generation wrapped, which is 15, and
 /// the key it had just after, which is 1.
-fn keys_around_a_wrap() -> (Key<Packed<u16, 4>>, Key<Packed<u16, 4>>) {
+fn keys_around_a_wrap() -> (PackedKey<u16, 4>, PackedKey<u16, 4>) {
     let mut keys = GenMap::<(), Wrap4>::new_with_config();
     let mut before = keys.insert(());
     while before.generation().get().get() != 15 {
@@ -103,7 +103,7 @@ fn slots_and_slots_mut_reach_a_value_in_place() {
     let mut map = SecondaryMap::<u32>::new();
     map.insert(a, 1);
     map.insert(b, 2);
-    let index = <<DefaultKeyConfig as KeyConfig>::Idx as KeyPiece>::from_non_max(b.idx())
+    let index = <<DefaultKey as Key>::Idx as KeyPiece>::from_non_max(b.idx())
         .into_usize()
         .unwrap();
 
@@ -126,7 +126,7 @@ fn slots_mut_and_set_len_remove_a_value_together() {
     let mut map = SecondaryMap::<u32>::new();
     map.insert(a, 1);
     map.insert(b, 2);
-    let index = <<DefaultKeyConfig as KeyConfig>::Idx as KeyPiece>::from_non_max(b.idx())
+    let index = <<DefaultKey as Key>::Idx as KeyPiece>::from_non_max(b.idx())
         .into_usize()
         .unwrap();
 
@@ -231,7 +231,7 @@ fn newer_wins_refuses_a_key_from_after_a_wrap() {
 #[test]
 fn iterators() {
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..5).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..5).map(|_| keys.insert(())).collect();
     let mut map = SecondaryMap::<u32>::new();
     // Skipping the second key leaves the slot at index 1 empty.
     for (i, &key) in all.iter().enumerate() {
@@ -240,7 +240,7 @@ fn iterators() {
         }
     }
 
-    let mut pairs: Vec<(Key, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
+    let mut pairs: Vec<(DefaultKey, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
     pairs.sort();
     assert_eq!(pairs, [(all[0], 0), (all[2], 2), (all[3], 3), (all[4], 4)]);
 
@@ -254,7 +254,7 @@ fn iterators() {
         assert_eq!(iter.next(), None);
     }
 
-    let mut found: Vec<Key> = map.keys().collect();
+    let mut found: Vec<DefaultKey> = map.keys().collect();
     found.sort();
     assert_eq!(found, [all[0], all[2], all[3], all[4]]);
     assert_eq!(map.keys().len(), 4);
@@ -273,7 +273,7 @@ fn iterators() {
         assert_eq!(map[key], *value);
     }
 
-    let mut owned: Vec<(Key, u32)> = map.into_iter().collect();
+    let mut owned: Vec<(DefaultKey, u32)> = map.into_iter().collect();
     owned.sort();
     assert_eq!(
         owned,
@@ -285,7 +285,7 @@ fn iterators() {
 fn retain() {
     let mut keys = GenMap::new();
     let mut map = SecondaryMap::<u32>::new();
-    let all: Vec<Key> = (0..6)
+    let all: Vec<DefaultKey> = (0..6)
         .map(|i| {
             let key = keys.insert(());
             map.insert(key, i);
@@ -375,12 +375,12 @@ fn indexing_with_a_key_that_has_no_value_panics() {
 #[test]
 fn a_secondary_map_iterates_in_index_order() {
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..4).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..4).map(|_| keys.insert(())).collect();
     let mut map = SecondaryMap::<u32>::new();
     for &i in &[3, 0, 2] {
         map.insert(all[i], i as u32);
     }
-    let pairs: Vec<(Key, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
+    let pairs: Vec<(DefaultKey, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
     assert_eq!(pairs, [(all[0], 0), (all[2], 2), (all[3], 3)]);
     let drained: Vec<u32> = map.drain().map(|(_, value)| value).collect();
     assert_eq!(drained, [0, 2, 3]);
@@ -391,7 +391,7 @@ fn a_secondary_map_keeps_its_slots() {
     let mut map = SecondaryMap::<u32, Cfg<u8, u8>>::new_with_config();
     // 254 is the largest index a slot can have, since `u8::MAX` is never
     // used.
-    let last = key_from_parts::<Split<u8, u8>>(254, 1);
+    let last = key_from_parts::<SplitKey<u8, u8>>(254, 1);
     assert_eq!(map.insert(last, 7), None);
     assert_eq!(map.slots_len(), 255);
     assert_eq!(map.iter().collect::<Vec<_>>(), [(last, &7)]);
@@ -447,7 +447,7 @@ fn an_index_past_usize_fails_in_a_secondary_map_before_adding_a_slot() {
 
     // `u128::MAX` itself is refused before the storage is asked, so the key
     // uses the index just below it.
-    let key = key_from_parts::<MapKeyConfig<Wide>>(u128::MAX - 1, 1);
+    let key = key_from_parts::<MapKey<Wide>>(u128::MAX - 1, 1);
     let mut map = SecondaryMap::<u8, Wide>::new_with_config();
     assert!(matches!(
         map.try_insert(key, 5),
@@ -466,7 +466,7 @@ fn a_far_index_fails_in_a_secondary_map_before_adding_a_slot() {
 
     // A `Vec` needs a slot at every index up to 2^62, which is more bytes
     // than it can ask for, so it fails without allocating or pushing.
-    let key = key_from_parts::<MapKeyConfig<Big>>(1 << 62, 1);
+    let key = key_from_parts::<MapKey<Big>>(1 << 62, 1);
     let mut map = SecondaryMap::<u8, Big>::new_with_config();
     assert!(matches!(
         map.try_insert(key, 5),
@@ -478,8 +478,8 @@ fn a_far_index_fails_in_a_secondary_map_before_adding_a_slot() {
 
 #[test]
 fn the_strategies_compare_generations_as_documented() {
-    let newer = <NewerWins as ReplaceStrategy<MapKeyConfig<Wrap4>>>::replaces;
-    let keep = <ExistingWins as ReplaceStrategy<MapKeyConfig<Wrap4>>>::replaces;
+    let newer = <NewerWins as ReplaceStrategy<MapKey<Wrap4>>>::replaces;
+    let keep = <ExistingWins as ReplaceStrategy<MapKey<Wrap4>>>::replaces;
     // Each case holds the slot's generation, the key's generation, and
     // whether `NewerWins` replaces the value.
     let cases = [
@@ -500,7 +500,7 @@ fn the_strategies_compare_generations_as_documented() {
 /// an index to the generation and the value there.
 fn model_insert(
     model: &mut HashMap<u32, (u32, u32)>,
-    key: Key,
+    key: DefaultKey,
     value: u32,
 ) -> Result<Option<u32>, u32> {
     let generation = key.generation().get().get();
@@ -524,7 +524,7 @@ struct InSmallVec;
 
 #[cfg(feature = "smallvec")]
 impl MapConfig for InSmallVec {
-    type KeyConfig = DefaultKeyConfig;
+    type Key = DefaultKey;
 }
 
 #[cfg(feature = "smallvec")]
@@ -541,7 +541,7 @@ struct InArrayVec;
 
 #[cfg(feature = "arrayvec")]
 impl MapConfig for InArrayVec {
-    type KeyConfig = DefaultKeyConfig;
+    type Key = DefaultKey;
 }
 
 #[cfg(feature = "arrayvec")]
@@ -552,7 +552,7 @@ impl<T> SecondaryMapConfig<T> for InArrayVec {
 }
 
 /// Picks one of the keys in `live` and `dead` at random.
-fn pick(rng: &mut Rng, live: &[Key], dead: &[Key]) -> Key {
+fn pick(rng: &mut Rng, live: &[DefaultKey], dead: &[DefaultKey]) -> DefaultKey {
     let i = rng.below(live.len() + dead.len());
     if i < live.len() {
         live[i]
@@ -578,7 +578,7 @@ struct Coverage {
 /// are too short to be sure of meeting every case.
 fn follow_the_model<C>(capacity: Option<usize>)
 where
-    C: SecondaryMapConfig<u32> + MapConfig<KeyConfig = DefaultKeyConfig>,
+    C: SecondaryMapConfig<u32> + MapConfig<Key = DefaultKey>,
     C::Len: LenCheck,
     SecondaryMap<u32, C>: Default,
 {
@@ -602,14 +602,14 @@ where
 /// map as it was.
 fn run_model<C>(seed: u64, steps: u32, capacity: Option<usize>, coverage: &mut Coverage)
 where
-    C: SecondaryMapConfig<u32> + MapConfig<KeyConfig = DefaultKeyConfig>,
+    C: SecondaryMapConfig<u32> + MapConfig<Key = DefaultKey>,
     C::Len: LenCheck,
     SecondaryMap<u32, C>: Default,
 {
     let mut rng = Rng(seed);
     let mut keys = GenMap::new();
-    let mut live: Vec<Key> = Vec::new();
-    let mut dead: Vec<Key> = Vec::new();
+    let mut live: Vec<DefaultKey> = Vec::new();
+    let mut dead: Vec<DefaultKey> = Vec::new();
     let mut map = SecondaryMap::<u32, C>::default();
     let mut model: HashMap<u32, (u32, u32)> = HashMap::new();
 
@@ -712,7 +712,7 @@ fn a_secondary_map_follows_the_model() {
 struct Uncounted;
 
 impl MapConfig for Uncounted {
-    type KeyConfig = DefaultKeyConfig;
+    type Key = DefaultKey;
 }
 
 impl<T> SecondaryMapConfig<T> for Uncounted {
@@ -743,7 +743,7 @@ fn retain_stays_consistent_when_the_closure_panics() {
     let tracker = DropTracker::new();
     let mut keys = GenMap::new();
     let mut map = SecondaryMap::<DropItem>::new();
-    let all: Vec<Key> = (0..6)
+    let all: Vec<DefaultKey> = (0..6)
         .map(|_| {
             let key = keys.insert(());
             map.insert(key, tracker.make_item());
@@ -795,7 +795,7 @@ fn clear_and_drain_stay_consistent_when_a_drop_panics() {
         let tracker = DropTracker::new();
         let mut keys = GenMap::new();
         let mut map = SecondaryMap::<Bomb>::new();
-        let all: Vec<Key> = (0..5)
+        let all: Vec<DefaultKey> = (0..5)
             .map(|i| {
                 let key = keys.insert(());
                 map.insert(key, Bomb::new(&tracker, i == 2));
@@ -898,7 +898,7 @@ fn clone_leaves_no_trace_when_a_value_panics_while_cloning() {
 #[test]
 fn clone_from_matches_clone_and_reuses_the_allocation() {
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..6).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..6).map(|_| keys.insert(())).collect();
     let mut source = SecondaryMap::<u32>::new();
     for &i in &[0, 2, 5] {
         source.insert(all[i], i as u32);
@@ -936,7 +936,7 @@ fn clone_from_leaves_an_empty_map_if_a_value_panics_while_cloning() {
 #[test]
 fn a_leaked_drain_leaves_the_rest_in_the_map() {
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..4).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..4).map(|_| keys.insert(())).collect();
     let mut map = SecondaryMap::<u32>::new();
     for (i, &key) in all.iter().enumerate() {
         map.insert(key, i as u32);
@@ -947,14 +947,14 @@ fn a_leaked_drain_leaves_the_rest_in_the_map() {
     core::mem::forget(drain);
     assert_eq!(map.len(), 3);
     assert_eq!(map.get(all[0]), None);
-    let rest: Vec<(Key, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
+    let rest: Vec<(DefaultKey, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
     assert_eq!(rest, [(all[1], 1), (all[2], 2), (all[3], 3)]);
 }
 
 #[test]
 fn zero_sized_values_work() {
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..3).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..3).map(|_| keys.insert(())).collect();
     let mut map = SecondaryMap::<()>::new();
     map.insert(all[0], ());
     map.insert(all[2], ());
@@ -983,7 +983,7 @@ fn every_iterator_reports_how_many_values_it_has_left() {
     }
 
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..5).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..5).map(|_| keys.insert(())).collect();
     let mut map = SecondaryMap::<u32>::new();
     // Every other index, so there are empty slots between the values.
     for i in [0, 2, 4] {
@@ -1002,9 +1002,9 @@ fn every_iterator_reports_how_many_values_it_has_left() {
 
 /// A map with values at indices 0 and 2, so the slot at index 1 is empty and
 /// there is no slot at index 3. The keys are the first four of a `GenMap`.
-fn map_with_a_gap() -> (SecondaryMap<u32>, Vec<Key>) {
+fn map_with_a_gap() -> (SecondaryMap<u32>, Vec<DefaultKey>) {
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..4).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..4).map(|_| keys.insert(())).collect();
     let mut map = SecondaryMap::new();
     map.insert(all[0], 10);
     map.insert(all[2], 12);
@@ -1058,7 +1058,7 @@ fn the_index_lookups_find_nothing_past_usize() {
     type Wide = Cfg<u128, u32>;
 
     let mut map = SecondaryMap::<u8, Wide>::new_with_config();
-    map.insert(key_from_parts::<MapKeyConfig<Wide>>(0, 1), 1);
+    map.insert(key_from_parts::<MapKey<Wide>>(0, 1), 1);
     assert_eq!(map.key_at(u128::MAX), None);
     assert_eq!(map.get_at(u128::MAX), None);
     assert!(map.get_at_mut(u128::MAX).is_none());
@@ -1179,7 +1179,7 @@ fn reserve_makes_room_for_slots_ahead_of_time() {
     let capacity = map.capacity();
     assert!(capacity >= 100);
     // Filling the reserved slots does not grow the storage again.
-    map.insert(key_from_parts::<DefaultKeyConfig>(99, 1), 1);
+    map.insert(key_from_parts::<DefaultKey>(99, 1), 1);
     assert_eq!(map.slots_len(), 100);
     assert_eq!(map.capacity(), capacity);
 
@@ -1206,25 +1206,26 @@ fn with_capacity_makes_room_up_front() {
 #[test]
 fn every_iterator_runs_from_both_ends() {
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..6).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..6).map(|_| keys.insert(())).collect();
     let mut map = SecondaryMap::<u32>::new();
     // Gaps at 1 and 4, so both ends have empty slots to skip.
     for i in [0, 2, 3, 5] {
         map.insert(all[i], i as u32);
     }
-    let forward: Vec<(Key, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
-    let backward: Vec<(Key, u32)> = forward.iter().rev().copied().collect();
-    let backward_keys: Vec<Key> = backward.iter().map(|&(key, _)| key).collect();
+    let forward: Vec<(DefaultKey, u32)> = map.iter().map(|(key, &value)| (key, value)).collect();
+    let backward: Vec<(DefaultKey, u32)> = forward.iter().rev().copied().collect();
+    let backward_keys: Vec<DefaultKey> = backward.iter().map(|&(key, _)| key).collect();
     let backward_values: Vec<u32> = backward.iter().map(|&(_, value)| value).collect();
 
-    let pairs: Vec<(Key, u32)> = map.iter().rev().map(|(key, &value)| (key, value)).collect();
+    let pairs: Vec<(DefaultKey, u32)> =
+        map.iter().rev().map(|(key, &value)| (key, value)).collect();
     assert_eq!(pairs, backward);
     assert_eq!(map.keys().rev().collect::<Vec<_>>(), backward_keys);
     assert_eq!(
         map.values().rev().copied().collect::<Vec<_>>(),
         backward_values
     );
-    let pairs: Vec<(Key, u32)> = map
+    let pairs: Vec<(DefaultKey, u32)> = map
         .iter_mut()
         .rev()
         .map(|(key, &mut value)| (key, value))
@@ -1258,9 +1259,9 @@ fn every_iterator_runs_from_both_ends() {
 
 #[test]
 fn insert_takes_a_key_at_the_largest_index() {
-    // The largest index a `Split<u8, u8>` key can hold is one less than
+    // The largest index a `SplitKey<u8, u8>` can hold is one less than
     // `u8::MAX`, so the map needs `u8::MAX` slots to store a value under it.
-    let key = key_from_parts::<Split<u8, u8>>(u8::MAX - 1, 1);
+    let key = key_from_parts::<SplitKey<u8, u8>>(u8::MAX - 1, 1);
     let mut map = SecondaryMap::<&str, Cfg<u8, u8>>::new_with_config();
     assert_eq!(map.insert(key, "x"), None);
     assert_eq!(map.len(), 1);
@@ -1271,8 +1272,8 @@ fn insert_takes_a_key_at_the_largest_index() {
 #[test]
 fn insert_takes_a_key_whose_u1_index_is_zero() {
     // One is the largest `u1`, so zero is the only `u1` index a key can hold.
-    assert_eq!(Split::<u1, u8>::max_idx().get(), u1::MIN);
-    let key = key_from_parts::<Split<u1, u8>>(u1::MIN, 1);
+    assert_eq!(SplitKey::<u1, u8>::max_idx().get(), u1::MIN);
+    let key = key_from_parts::<SplitKey<u1, u8>>(u1::MIN, 1);
     let mut map = SecondaryMap::<&str, Cfg<u1, u8>>::new_with_config();
     assert_eq!(map.insert(key, "y"), None);
     assert_eq!(map[key], "y");
@@ -1298,7 +1299,7 @@ fn a_value_under_every_key_a_byte_map_hands_out_fits_the_count() {
 struct WrapU1;
 
 impl MapConfig for WrapU1 {
-    type KeyConfig = Split<u8, u1>;
+    type Key = SplitKey<u8, u1>;
 }
 
 impl<T> GenMapConfig<T> for WrapU1 {

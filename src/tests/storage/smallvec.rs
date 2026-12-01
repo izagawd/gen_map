@@ -5,8 +5,8 @@
 use crate::tests::{key_from_parts, Bomb, DropTracker};
 use crate::{
     DenseGenMap, DenseGenMapConfig, DenseMapSlot, DenseSecondaryMap, DenseSecondaryMapConfig,
-    DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, MapConfig, MapKey, MapSlot, NewerWins,
-    SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Split, SplitPair,
+    DenseSecondaryMapSlot, GenMap, GenMapConfig, KeepLen, Key, MapConfig, MapKey, MapSlot,
+    NewerWins, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SplitKey, SplitPair,
 };
 use smallvec::SmallVec;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -16,7 +16,7 @@ use std::vec::Vec;
 struct Four;
 
 impl MapConfig for Four {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> GenMapConfig<T> for Four {
@@ -168,7 +168,7 @@ fn a_secondary_map_in_a_small_vec_keeps_working_after_it_moves_to_the_heap() {
     // The keys use every third index, so the map holds empty slots between
     // them.
     let keys: Vec<_> = (0..20)
-        .map(|i| key_from_parts::<Split<u32, u32>>(i * 3, 1))
+        .map(|i| key_from_parts::<SplitKey<u32, u32>>(i * 3, 1))
         .collect();
     for (i, &key) in keys.iter().enumerate() {
         assert_eq!(map.insert(key, i as u32), None);
@@ -194,13 +194,13 @@ fn a_secondary_map_in_a_small_vec_can_make_room_ahead_of_time() {
     assert!(capacity >= 64);
     assert!(map.try_reserve(8).is_ok());
 
-    let key = key_from_parts::<Split<u32, u32>>(63, 1);
+    let key = key_from_parts::<SplitKey<u32, u32>>(63, 1);
     map.insert(key, 1);
     assert_eq!(map[key], 1);
     assert_eq!(map.slots_len(), 64);
 
     // The storage's own iterator runs from both ends, so the map's does too.
-    map.insert(key_from_parts::<Split<u32, u32>>(2, 1), 2);
+    map.insert(key_from_parts::<SplitKey<u32, u32>>(2, 1), 2);
     let backward: Vec<u32> = map.into_iter().rev().map(|(_, value)| value).collect();
     assert_eq!(backward, [1, 2]);
 }

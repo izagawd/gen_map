@@ -1,7 +1,7 @@
 //! Maps whose values are zero-sized. The values take no room, but each slot
 //! still holds a generation, so the map works as usual.
 
-use crate::{DenseGenMap, DenseSecondaryMap, GenMap};
+use crate::{DenseGenMap, DenseSecondaryMap, GenMap, Key};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::vec::Vec;
 

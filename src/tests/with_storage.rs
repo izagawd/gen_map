@@ -5,8 +5,8 @@
 
 use super::{Cfg, DropTracker};
 use crate::{
-    DenseGenMap, DenseSecondaryMap, GenMap, PairStorage, PairVec, SecondaryMap, WithStorageError,
-    WithStoragesError,
+    DenseGenMap, DenseSecondaryMap, GenMap, Key, PairStorage, PairVec, SecondaryMap,
+    WithStorageError, WithStoragesError,
 };
 use std::format;
 use std::vec::Vec;

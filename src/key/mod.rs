@@ -2,87 +2,98 @@ pub(crate) mod layout;
 pub(crate) mod parity;
 pub(crate) mod piece;
 
-use crate::config::{DefaultKeyConfig, KeyConfig};
 use crate::key::parity::Odd;
 use crate::key::piece::KeyPiece;
-use core::cmp::Ordering;
-use core::fmt;
 
-/// A key to a value in a [`GenMap`](crate::GenMap) or a
-/// [`DenseGenMap`](crate::DenseGenMap), returned by `insert`.
-/// The key config `K` decides how the key stores its index and generation.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Key<K = DefaultKeyConfig> {
-    repr: K,
-}
+/// A `Key` is a key to a value in a [`GenMap`](crate::GenMap) or a
+/// [`DenseGenMap`](crate::DenseGenMap). The map's `insert` returns the key of
+/// the value it inserts. The type that implements `Key` chooses the types of
+/// the key's index and generation, and how the key stores the two.
+///
+/// [`SplitKey<Idx, Gen>`](crate::SplitKey) keeps the index and the generation
+/// as two fields, and [`PackedKey<R, GEN_BITS>`](crate::PackedKey) puts them
+/// in the bits of one integer. Either one can be the
+/// [`Key`](crate::MapConfig::Key) of a [`MapConfig`](crate::MapConfig).
+///
+/// # Safety
+///
+/// The maps' unsafe code relies on what a key returns. No key may unpack to
+/// an index above [`max_idx`](Self::max_idx) or a generation above
+/// [`max_generation`](Self::max_generation). For a key that
+/// [`pack_unchecked`](Self::pack_unchecked) made, [`idx`](Self::idx) and
+/// [`generation`](Self::generation) must return exactly the index and the
+/// generation that `pack_unchecked` was given. `max_idx` and
+/// `max_generation` must return the same value every time, because the maps
+/// pack parts again long after they first checked them against those limits.
+///
+/// None of the methods of this trait may panic. The maps call them partway
+/// through changes that a panic would leave half done, which can lead to
+/// undefined behavior. The [`Clone`](core::clone::Clone) implementation of
+/// a key type must behave like a copy, so it must not panic either.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a key type",
+    label = "not a key type",
+    note = "`SplitKey<Idx, Gen>` and `PackedKey<R, GEN_BITS>` are key types. `PackedKey` needs `R` to be `u8`, `u16`, `u32`, `u64` or `u128`, and `GEN_BITS` to be at least 1 and less than the bits of `R`"
+)]
+pub unsafe trait Key: Copy {
+    /// `Idx` is the type that represents the index of a slot. A key holds its
+    /// index as an [`Idx::NonMax`](KeyPiece::NonMax), so the index is never the
+    /// largest value of `Idx`. It can be [`u1`](crate::u1), `u8`, `u16`, `u32`,
+    /// `u64`, `u128` or `usize`.
+    type Idx: KeyPiece;
 
-impl<K: KeyConfig> Key<K> {
-    /// Returns the index of the slot this key refers to. The index is never the
-    /// largest value of `K::Idx`.
+    /// `Gen` is the type that represents the generation of a slot. It can be
+    /// [`u1`](crate::u1), `u8`, `u16`, `u32`, `u64`, `u128` or `usize`.
+    type Gen: KeyPiece;
+
+    /// The largest index a key can hold.
+    fn max_idx() -> <Self::Idx as KeyPiece>::NonMax;
+
+    /// The largest generation a key can hold.
+    fn max_generation() -> Odd<Self::Gen>;
+
+    /// Packs an index and a generation into a key.
+    ///
+    /// # Safety
+    ///
+    /// `idx` must be at most [`max_idx`](Self::max_idx), and `generation` at
+    /// most [`max_generation`](Self::max_generation).
+    unsafe fn pack_unchecked(
+        idx: <Self::Idx as KeyPiece>::NonMax,
+        generation: Odd<Self::Gen>,
+    ) -> Self;
+
+    /// Packs an index and a generation into a key, or returns `None` if either
+    /// is larger than the key type can hold.
     #[inline]
-    pub fn idx(&self) -> <K::Idx as KeyPiece>::NonMax {
-        self.repr.idx()
+    fn pack(idx: <Self::Idx as KeyPiece>::NonMax, generation: Odd<Self::Gen>) -> Option<Self> {
+        if idx <= Self::max_idx() && generation <= Self::max_generation() {
+            // SAFETY: both parts were just checked to fit.
+            Some(unsafe { Self::pack_unchecked(idx, generation) })
+        } else {
+            None
+        }
     }
 
-    /// Returns the index of the slot this key refers to as a plain `K::Idx`.
-    #[inline]
-    pub(crate) fn plain_idx(&self) -> K::Idx {
-        K::Idx::from_non_max(self.idx())
-    }
+    /// Returns the index of the slot this key refers to. The index is never
+    /// the largest value of `Self::Idx`.
+    fn idx(self) -> <Self::Idx as KeyPiece>::NonMax;
 
-    /// The generation the key's slot has while the slot holds the key's value.
-    /// The key matches the slot only while the slot has this generation.
-    #[inline]
-    pub fn generation(&self) -> Odd<K::Gen> {
-        self.repr.generation()
-    }
-
-    /// Returns `true` if the key's generation is the largest one its key config
-    /// can hold. In that case, when the map removes the key's value, it wraps
-    /// the slot's generation back to zero or retires the slot, depending on the
-    /// `WRAP_ON_OVERFLOW` of its config.
-    #[inline]
-    pub fn is_max_generation(&self) -> bool {
-        self.generation() == K::max_generation()
-    }
-
-    /// Builds a key from a value of its key config, which
-    /// [`KeyConfig::pack`] makes from an index and a generation.
-    #[inline]
-    pub fn from_repr(repr: K) -> Self {
-        Self { repr }
-    }
-
-    /// The value of the key config that holds this key's index and
+    /// Returns the generation the key's slot has while the slot holds the
+    /// key's value. The key matches the slot only while the slot has this
     /// generation.
+    fn generation(self) -> Odd<Self::Gen>;
+}
+
+/// `PlainIdx` gives every key type a `plain_idx` method that only this crate
+/// can call.
+pub(crate) trait PlainIdx: Key {
+    /// Returns the index of the slot this key refers to as a plain
+    /// `Self::Idx`.
     #[inline]
-    pub fn repr(&self) -> K {
-        self.repr
+    fn plain_idx(self) -> Self::Idx {
+        Self::Idx::from_non_max(self.idx())
     }
 }
 
-impl<K: KeyConfig> PartialOrd for Key<K> {
-    #[inline]
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-/// Keys are ordered by index, then by generation, whatever the key config.
-impl<K: KeyConfig> Ord for Key<K> {
-    #[inline]
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.idx()
-            .cmp(&other.idx())
-            .then(self.generation().cmp(&other.generation()))
-    }
-}
-
-impl<K: KeyConfig> fmt::Debug for Key<K> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Key")
-            .field("idx", &self.idx())
-            .field("generation", &self.generation().get())
-            .finish()
-    }
-}
+impl<K: Key> PlainIdx for K {}

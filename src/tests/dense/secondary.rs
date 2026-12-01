@@ -4,7 +4,9 @@
 //! storage errors.
 
 use crate::tests::{key_from_parts, Bomb, Cfg, CloneBomb, DropTracker};
-use crate::{DenseError, DenseSecondaryMap, GenMap, Key, PairStorage, SecondaryInsertError, Split};
+use crate::{
+    DefaultKey, DenseError, DenseSecondaryMap, GenMap, PairStorage, SecondaryInsertError, SplitKey,
+};
 use std::format;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::vec::Vec;
@@ -14,7 +16,7 @@ use std::vec::Vec;
 type Keyed = Cfg<u8, u8>;
 
 /// Hands out `n` keys from a `GenMap`.
-fn keys(n: usize) -> Vec<Key> {
+fn keys(n: usize) -> Vec<DefaultKey> {
     let mut map = GenMap::new();
     (0..n).map(|_| map.insert(())).collect()
 }
@@ -82,9 +84,9 @@ fn removing_a_value_moves_the_last_value_into_its_place() {
 
 #[test]
 fn a_value_replaced_under_a_newer_key_keeps_its_place() {
-    let old = key_from_parts::<Split<u8, u8>>(0, 1);
-    let new = key_from_parts::<Split<u8, u8>>(0, 3);
-    let other = key_from_parts::<Split<u8, u8>>(1, 1);
+    let old = key_from_parts::<SplitKey<u8, u8>>(0, 1);
+    let new = key_from_parts::<SplitKey<u8, u8>>(0, 3);
+    let other = key_from_parts::<SplitKey<u8, u8>>(1, 1);
     let mut keyed = DenseSecondaryMap::<&str, Keyed>::new_with_config();
     keyed.insert(old, "old");
     keyed.insert(other, "other");
@@ -106,7 +108,7 @@ fn a_value_replaced_under_a_newer_key_keeps_its_place() {
 #[test]
 fn a_key_at_the_largest_index_fits() {
     let mut map = DenseSecondaryMap::<u32, Keyed>::new_with_config();
-    let key = key_from_parts::<Split<u8, u8>>(u8::MAX - 1, 1);
+    let key = key_from_parts::<SplitKey<u8, u8>>(u8::MAX - 1, 1);
     assert_eq!(map.insert(key, 1), None);
     assert_eq!(map[key], 1);
     assert_eq!(map.slots_len(), usize::from(u8::MAX));
@@ -258,7 +260,7 @@ mod capped {
     struct Caps<const S: usize, const V: usize, const K: usize>;
 
     impl<const S: usize, const V: usize, const K: usize> MapConfig for Caps<S, V, K> {
-        type KeyConfig = Split<u8, u8>;
+        type Key = SplitKey<u8, u8>;
     }
 
     impl<T, const S: usize, const V: usize, const K: usize> DenseSecondaryMapConfig<T>
@@ -274,7 +276,7 @@ mod capped {
     fn fill<const S: usize, const V: usize, const K: usize>() -> (usize, &'static str) {
         let mut map = DenseSecondaryMap::<u32, Caps<S, V, K>>::new_with_config();
         for i in 0..u8::MAX {
-            let key = key_from_parts::<Split<u8, u8>>(i, 1);
+            let key = key_from_parts::<SplitKey<u8, u8>>(i, 1);
             match map.try_insert(key, u32::from(i)) {
                 Ok(_) => {}
                 Err(SecondaryInsertError::StorageFull(value, error)) => {
@@ -304,10 +306,10 @@ mod capped {
     fn an_insert_that_fails_adds_no_slots() {
         let mut map = DenseSecondaryMap::<u32, Caps<8, 2, 8>>::new_with_config();
         for i in 0..2 {
-            let key = key_from_parts::<Split<u8, u8>>(i, 1);
+            let key = key_from_parts::<SplitKey<u8, u8>>(i, 1);
             map.insert(key, u32::from(i));
         }
-        let far = key_from_parts::<Split<u8, u8>>(6, 1);
+        let far = key_from_parts::<SplitKey<u8, u8>>(6, 1);
         assert!(matches!(
             map.try_insert(far, 6),
             Err(SecondaryInsertError::StorageFull(
@@ -323,7 +325,7 @@ mod capped {
 fn a_panicking_drop_in_clear_leaves_an_empty_map() {
     let tracker = DropTracker::new();
     let mut keys = GenMap::new();
-    let all: Vec<Key> = (0..4).map(|_| keys.insert(())).collect();
+    let all: Vec<DefaultKey> = (0..4).map(|_| keys.insert(())).collect();
     let mut map = DenseSecondaryMap::new();
     for (i, &key) in all[..3].iter().enumerate() {
         map.insert(key, Bomb::new(&tracker, i == 1));

@@ -1,7 +1,5 @@
 use crate::tests::{key_from_parts, Bomb, DropTracker};
-use crate::{
-    DefaultKeyConfig, Even, GenMap, InsertWithError, Key, KeyConfig, KeyPiece, ParityUnion, Slot,
-};
+use crate::{DefaultKey, Even, GenMap, InsertWithError, Key, KeyPiece, ParityUnion, Slot};
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::string::String;
@@ -14,7 +12,7 @@ fn slots_and_slots_mut_reach_a_value_in_place() {
     let mut map = GenMap::new();
     let a = map.insert(1u32);
     let b = map.insert(2);
-    let index = <<DefaultKeyConfig as KeyConfig>::Idx as KeyPiece>::from_non_max(b.idx())
+    let index = <<DefaultKey as Key>::Idx as KeyPiece>::from_non_max(b.idx())
         .into_usize()
         .unwrap();
 
@@ -33,10 +31,10 @@ fn slots_mut_and_set_len_remove_a_value_together() {
     let mut map = GenMap::new();
     let a = map.insert(1u32);
     let b = map.insert(2);
-    let index = <<DefaultKeyConfig as KeyConfig>::Idx as KeyPiece>::from_non_max(b.idx())
+    let index = <<DefaultKey as Key>::Idx as KeyPiece>::from_non_max(b.idx())
         .into_usize()
         .unwrap();
-    let retired = <<DefaultKeyConfig as KeyConfig>::Idx as KeyPiece>::MAX;
+    let retired = <<DefaultKey as Key>::Idx as KeyPiece>::MAX;
 
     // SAFETY: the slot of `b` becomes a retired slot, and the count drops to
     // one, before the map is used through any other method.
@@ -135,7 +133,7 @@ fn remove_then_mass_insert_keeps_old_key_invalid() {
 fn remove_with_bogus_key_returns_none() {
     let mut map = Map::new();
 
-    let bogus: Key = key_from_parts(999_999, 41);
+    let bogus: DefaultKey = key_from_parts(999_999, 41);
     assert!(map.remove(bogus).is_none());
     assert!(map.get(bogus).is_none());
 

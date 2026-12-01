@@ -4,7 +4,7 @@
 use crate::tests::{Bomb, CloneBomb, DropItem, DropTracker};
 use crate::{
     DenseGenMap, DenseGenMapConfig, DenseMapSlot, DenseSecondaryMap, DenseSecondaryMapConfig,
-    DenseSecondaryMapSlot, Empty, MapConfig, MapKey, NewerWins, PairStorage, Split, SplitPair,
+    DenseSecondaryMapSlot, Empty, MapConfig, MapKey, NewerWins, PairStorage, SplitKey, SplitPair,
     SplitPairError, WithCapacity,
 };
 use std::format;
@@ -172,7 +172,7 @@ fn clone_from_empties_both_storages_when_a_clone_panics() {
 struct TwoVecs;
 
 impl MapConfig for TwoVecs {
-    type KeyConfig = Split<u32, u32>;
+    type Key = SplitKey<u32, u32>;
 }
 
 impl<T> DenseGenMapConfig<T> for TwoVecs {

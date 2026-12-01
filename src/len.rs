@@ -31,12 +31,12 @@ impl Len for KeepLen {
 /// # Examples
 ///
 /// ```
-/// use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, Split};
+/// use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, SplitKey};
 ///
 /// struct Uncounted;
 ///
 /// impl MapConfig for Uncounted {
-///     type KeyConfig = Split<u32, u32>;
+///     type Key = SplitKey<u32, u32>;
 /// }
 ///
 /// impl<T> GenMapConfig<T> for Uncounted {
@@ -64,10 +64,10 @@ impl Len for NoLen {
 /// must fail to compile.
 ///
 /// ```compile_fail,E0599
-/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, Split};
+/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, SplitKey};
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> GenMapConfig<T> for Uncounted {
 /// #     type Len = NoLen;
@@ -78,10 +78,10 @@ impl Len for NoLen {
 /// ```
 ///
 /// ```compile_fail,E0599
-/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, Split};
+/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, SplitKey};
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> GenMapConfig<T> for Uncounted {
 /// #     type Len = NoLen;
@@ -92,10 +92,10 @@ impl Len for NoLen {
 /// ```
 ///
 /// ```compile_fail,E0599
-/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, Split};
+/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, SplitKey};
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> GenMapConfig<T> for Uncounted {
 /// #     type Len = NoLen;
@@ -106,10 +106,10 @@ impl Len for NoLen {
 /// ```
 ///
 /// ```compile_fail,E0599
-/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, Split};
+/// # use gen_map::{GenMap, GenMapConfig, MapConfig, MapSlot, NoLen, SplitKey};
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> GenMapConfig<T> for Uncounted {
 /// #     type Len = NoLen;
@@ -121,11 +121,11 @@ impl Len for NoLen {
 ///
 /// ```compile_fail,E0599
 /// # use gen_map::{
-/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Split,
+/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SplitKey,
 /// # };
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> SecondaryMapConfig<T> for Uncounted {
 /// #     type ReplaceStrategy = NewerWins;
@@ -138,11 +138,11 @@ impl Len for NoLen {
 ///
 /// ```compile_fail,E0599
 /// # use gen_map::{
-/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Split,
+/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SplitKey,
 /// # };
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> SecondaryMapConfig<T> for Uncounted {
 /// #     type ReplaceStrategy = NewerWins;
@@ -155,11 +155,11 @@ impl Len for NoLen {
 ///
 /// ```compile_fail,E0599
 /// # use gen_map::{
-/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Split,
+/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SplitKey,
 /// # };
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> SecondaryMapConfig<T> for Uncounted {
 /// #     type ReplaceStrategy = NewerWins;
@@ -172,11 +172,11 @@ impl Len for NoLen {
 ///
 /// ```compile_fail,E0599
 /// # use gen_map::{
-/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, Split,
+/// #     MapConfig, NewerWins, NoLen, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SplitKey,
 /// # };
 /// # struct Uncounted;
 /// # impl MapConfig for Uncounted {
-/// #     type KeyConfig = Split<u32, u32>;
+/// #     type Key = SplitKey<u32, u32>;
 /// # }
 /// # impl<T> SecondaryMapConfig<T> for Uncounted {
 /// #     type ReplaceStrategy = NewerWins;

@@ -38,23 +38,24 @@ for (key, value) in &map {
 
 ## Configuring the map
 
-A `KeyConfig` picks the key's index and generation types and how the key
-stores them. `Split<Idx, Gen>` keeps the two as separate fields, and
-`Packed<R, GEN_BITS>` puts them in the bits of one integer and picks the
+The keys of a map can be of any type that implements `Key`. That type picks
+a key's index and generation types and how the key stores them.
+`SplitKey<Idx, Gen>` keeps the two as separate fields, and
+`PackedKey<R, GEN_BITS>` puts them in the bits of one integer and picks the
 smallest types that can hold them. A `MapConfig` is used to decide the key
-config, and a `GenMapConfig` is used to decide what happens when a slot's
+type, and a `GenMapConfig` is used to decide what happens when a slot's
 generation runs out, whether the map keeps a count of its values and where
 the slots live.
 
 ```rust
-use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Packed};
+use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, PackedKey};
 
 /// Maps with this config hand out four byte keys with 24 bits of index and 8
 /// bits of generation.
 struct CompactConfig;
 
 impl MapConfig for CompactConfig {
-    type KeyConfig = Packed<u32, 8>;
+    type Key = PackedKey<u32, 8>;
 }
 
 // `T` is the type of the map's values. This impl is for every `T`, so a map
@@ -71,7 +72,7 @@ assert_eq!(core::mem::size_of_val(&key), 4);
 ```
 
 The [documentation](https://docs.rs/gen_map) covers the rest, such as key
-configs, storage, and what happens when a generation runs out.
+types, storage, and what happens when a generation runs out.
 
 ## Secondary maps
 

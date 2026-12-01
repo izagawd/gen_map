@@ -1,5 +1,5 @@
 use crate::tests::DropTracker;
-use crate::GenMap;
+use crate::{GenMap, Key};
 use std::vec::Vec;
 
 type Map = GenMap<i32>;

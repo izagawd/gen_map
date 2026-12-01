@@ -277,14 +277,14 @@ impl<S> WithCapacity for Vec<S> {
 ///
 /// ```
 /// use arrayvec::ArrayVec;
-/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
 ///
 /// /// Maps with this config keep up to sixteen slots inline and never
 /// /// allocate.
 /// struct Inline;
 ///
 /// impl MapConfig for Inline {
-///     type KeyConfig = Split<u8, u8>;
+///     type Key = SplitKey<u8, u8>;
 /// }
 ///
 /// impl<T> GenMapConfig<T> for Inline {
@@ -371,7 +371,7 @@ impl<S, const CAP: usize> Empty for arrayvec::ArrayVec<S, CAP> {
 /// covered by semver.
 ///
 /// ```
-/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, Split};
+/// use gen_map::{GenMap, GenMapConfig, KeepLen, MapConfig, MapSlot, SplitKey};
 /// use smallvec::SmallVec;
 ///
 /// /// Maps with this config keep up to eight slots inline before they
@@ -379,7 +379,7 @@ impl<S, const CAP: usize> Empty for arrayvec::ArrayVec<S, CAP> {
 /// struct Small;
 ///
 /// impl MapConfig for Small {
-///     type KeyConfig = Split<u32, u32>;
+///     type Key = SplitKey<u32, u32>;
 /// }
 ///
 /// impl<T> GenMapConfig<T> for Small {

@@ -6,9 +6,9 @@
 use crate::tests::model::Rng;
 use crate::tests::{key_from_parts, Cfg, DropTracker};
 use crate::{
-    ExistingWins, GenMap, GetDisjointMutAtError, GetDisjointMutError, KeepLen, Key, MapConfig,
-    SecondaryInsertError, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot, SparseSecondaryMap,
-    SparseSecondaryMapConfig, Split,
+    DefaultKey, ExistingWins, GenMap, GetDisjointMutAtError, GetDisjointMutError, KeepLen, Key,
+    MapConfig, SecondaryInsertError, SecondaryMap, SecondaryMapConfig, SecondaryMapSlot,
+    SparseSecondaryMap, SparseSecondaryMapConfig, SplitKey,
 };
 use core::cell::Cell;
 use core::hash::{BuildHasher, BuildHasherDefault, Hasher};
@@ -26,7 +26,7 @@ type Newer = Cfg<u8, u8>;
 struct Keep;
 
 impl MapConfig for Keep {
-    type KeyConfig = Split<u8, u8>;
+    type Key = SplitKey<u8, u8>;
 }
 
 impl<T> SecondaryMapConfig<T> for Keep {
@@ -100,14 +100,14 @@ impl Hasher for FlakyHasher {
 }
 
 /// Hands out `n` keys from a `GenMap`.
-fn keys(n: usize) -> Vec<Key> {
+fn keys(n: usize) -> Vec<DefaultKey> {
     let mut map = GenMap::new();
     (0..n).map(|_| map.insert(())).collect()
 }
 
-/// Builds a `Split<u8, u8>` key with index `idx` and generation `generation`.
-fn key8(idx: u8, generation: u8) -> Key<Split<u8, u8>> {
-    key_from_parts::<Split<u8, u8>>(idx, generation)
+/// Builds a `SplitKey<u8, u8>` with index `idx` and generation `generation`.
+fn key8(idx: u8, generation: u8) -> SplitKey<u8, u8> {
+    key_from_parts::<SplitKey<u8, u8>>(idx, generation)
 }
 
 #[test]
@@ -510,7 +510,10 @@ fn indexing_with_a_missing_key_panics() {
 fn debug_lists_each_key_with_its_value() {
     let mut map = SparseSecondaryMap::<u32, Newer>::new_with_config();
     map.insert(key8(1, 3), 5);
-    assert_eq!(format!("{map:?}"), "{Key { idx: 1, generation: 3 }: 5}");
+    assert_eq!(
+        format!("{map:?}"),
+        "{SplitKey { idx: 1, generation: 3 }: 5}"
+    );
 }
 
 #[test]
@@ -550,7 +553,7 @@ fn seeds() -> (u64, usize) {
 }
 
 /// Picks one of the keys seen so far, or `None` if there are none.
-fn pick(known: &[Key<Split<u8, u8>>], rng: &mut Rng) -> Option<Key<Split<u8, u8>>> {
+fn pick(known: &[SplitKey<u8, u8>], rng: &mut Rng) -> Option<SplitKey<u8, u8>> {
     (!known.is_empty()).then(|| known[rng.below(known.len())])
 }
 
@@ -572,15 +575,15 @@ fn keeps(value: u32) -> bool {
 
 fn run<C, S>(seed: u64, steps: usize)
 where
-    C: SecondaryMapConfig<u32, KeyConfig = Split<u8, u8>, Len = KeepLen>
-        + SparseSecondaryMapConfig<u32, KeyConfig = Split<u8, u8>>,
+    C: SecondaryMapConfig<u32, Key = SplitKey<u8, u8>, Len = KeepLen>
+        + SparseSecondaryMapConfig<u32, Key = SplitKey<u8, u8>>,
     S: core::hash::BuildHasher + Default,
     SecondaryMap<u32, C>: Default,
 {
     let mut rng = Rng(seed);
     let mut secondary = SecondaryMap::<u32, C>::default();
     let mut sparse = SparseSecondaryMap::<u32, C, S>::new_with_config();
-    let mut known: Vec<Key<Split<u8, u8>>> = Vec::new();
+    let mut known: Vec<SplitKey<u8, u8>> = Vec::new();
     for (step, value) in (0..steps).zip(1u32..) {
         let context = (seed, step);
         match rng.below(100) {
@@ -759,11 +762,11 @@ where
 fn check<C, S>(
     secondary: &SecondaryMap<u32, C>,
     sparse: &SparseSecondaryMap<u32, C, S>,
-    known: &[Key<Split<u8, u8>>],
+    known: &[SplitKey<u8, u8>],
     context: (u64, usize),
 ) where
-    C: SecondaryMapConfig<u32, KeyConfig = Split<u8, u8>, Len = KeepLen>
-        + SparseSecondaryMapConfig<u32, KeyConfig = Split<u8, u8>>,
+    C: SecondaryMapConfig<u32, Key = SplitKey<u8, u8>, Len = KeepLen>
+        + SparseSecondaryMapConfig<u32, Key = SplitKey<u8, u8>>,
     S: core::hash::BuildHasher,
 {
     assert_eq!(secondary.len(), sparse.len(), "{context:?}");

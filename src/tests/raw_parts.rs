@@ -2,12 +2,12 @@
 //! parts that come out of a map, parts that change between the two calls, and
 //! parts that are built by hand.
 
-use super::{key_from_parts, Cfg, DropTracker};
+use super::{is_max_generation, key_from_parts, Cfg, DropTracker};
 use crate::{
     DenseGenMap, DenseGenMapRawParts, DenseSecondaryMap, DenseSecondaryMapRawParts, Even, GenMap,
-    GenMapConfig, GenMapRawParts, KeepLen, Key, MapConfig, MapSlot, NonMax, Odd, Packed,
+    GenMapConfig, GenMapRawParts, KeepLen, Key, MapConfig, MapSlot, NonMax, Odd, PackedKey,
     PairStorage, Parity, ParityMut, ParityRef, ParityUnion, SecondaryMap, SecondaryMapRawParts,
-    Slot, Split,
+    Slot, SplitKey,
 };
 use std::vec;
 use std::vec::Vec;
@@ -22,7 +22,7 @@ type Byte = Cfg<u8, u8>;
 struct Gen4;
 
 impl MapConfig for Gen4 {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> GenMapConfig<T> for Gen4 {
@@ -31,8 +31,8 @@ impl<T> GenMapConfig<T> for Gen4 {
 }
 
 /// Returns the key of [`Byte`] with index `idx` and generation `generation`.
-fn key(idx: u8, generation: u8) -> Key<Split<u8, u8>> {
-    key_from_parts::<Split<u8, u8>>(idx, generation)
+fn key(idx: u8, generation: u8) -> SplitKey<u8, u8> {
+    key_from_parts::<SplitKey<u8, u8>>(idx, generation)
 }
 
 /// Returns `generation` as an `Odd`, and panics if `generation` is even.
@@ -224,7 +224,7 @@ fn a_free_slot_one_below_the_largest_generation_hands_out_the_largest_key() {
     let mut map = unsafe { GenMap::from_raw_parts(parts) };
     let key = map.insert(1);
     assert_eq!(key.idx().get(), 0);
-    assert!(key.is_max_generation());
+    assert!(is_max_generation(key));
     // The slot has no generations left, so removing the value retires it.
     assert_eq!(map.remove(key), Some(1));
     assert_eq!(map.insert(2).idx().get(), 1);

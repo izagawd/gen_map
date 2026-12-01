@@ -5,8 +5,8 @@
 
 use crate::tests::{Bomb, Cfg, CloneBomb, DropTracker};
 use crate::{
-    DenseError, DenseGenMap, DenseGenMapConfig, DenseMapSlot, FullError, InsertError,
-    InsertWithError, Key, MapConfig, MapKey, Packed, PairStorage, PairVec,
+    DefaultKey, DenseError, DenseGenMap, DenseGenMapConfig, DenseMapSlot, FullError, InsertError,
+    InsertWithError, Key, MapConfig, MapKey, PackedKey, PairStorage, PairVec,
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::vec::Vec;
@@ -20,7 +20,7 @@ type Small = Cfg<u8, u8>;
 struct Retiring;
 
 impl MapConfig for Retiring {
-    type KeyConfig = Packed<u16, 4>;
+    type Key = PackedKey<u16, 4>;
 }
 
 impl<T> DenseGenMapConfig<T> for Retiring {
@@ -199,7 +199,7 @@ fn clear_keeps_the_slots_and_leaves_a_detached_slot_detached() {
 #[test]
 fn retain_sees_every_value_once() {
     let mut map = DenseGenMap::new();
-    let keys: Vec<Key> = (0..10).map(|i| map.insert(i)).collect();
+    let keys: Vec<DefaultKey> = (0..10).map(|i| map.insert(i)).collect();
     let mut seen = Vec::new();
     map.retain(|key, value| {
         seen.push((key, *value));
@@ -219,7 +219,7 @@ fn retain_sees_every_value_once() {
 #[test]
 fn drain_starts_at_the_last_value_and_frees_every_slot() {
     let mut map = DenseGenMap::new();
-    let keys: Vec<Key> = (0..4).map(|i| map.insert(i)).collect();
+    let keys: Vec<DefaultKey> = (0..4).map(|i| map.insert(i)).collect();
     let drained: Vec<_> = map.drain().collect();
     assert_eq!(
         drained,
@@ -229,7 +229,7 @@ fn drain_starts_at_the_last_value_and_frees_every_slot() {
     assert_eq!(map.slots_len(), 4);
 
     // Dropping a drain part way removes the rest.
-    let keys: Vec<Key> = (0..4).map(|i| map.insert(i)).collect();
+    let keys: Vec<DefaultKey> = (0..4).map(|i| map.insert(i)).collect();
     let mut drain = map.drain();
     assert_eq!(drain.len(), 4);
     assert_eq!(drain.next(), Some((keys[3], 3)));
@@ -241,7 +241,7 @@ fn drain_starts_at_the_last_value_and_frees_every_slot() {
 #[test]
 fn iterators_agree_with_each_other_and_run_both_ways() {
     let mut map = DenseGenMap::new();
-    let keys: Vec<Key> = (0..5).map(|i| map.insert(i)).collect();
+    let keys: Vec<DefaultKey> = (0..5).map(|i| map.insert(i)).collect();
     map.remove(keys[1]);
     let expected = vec![(keys[0], 0), (keys[4], 4), (keys[2], 2), (keys[3], 3)];
 
@@ -316,7 +316,7 @@ fn as_slices_and_as_slices_mut_follow_the_stored_order() {
     assert!(slice_keys.is_empty() && slice_values.is_empty());
 
     let mut map = DenseGenMap::new();
-    let keys: Vec<Key> = (0..5).map(|i| map.insert(i)).collect();
+    let keys: Vec<DefaultKey> = (0..5).map(|i| map.insert(i)).collect();
     map.remove(keys[1]);
     let stored = [keys[0], keys[4], keys[2], keys[3]];
     assert_eq!(map.as_slices(), (&stored[..], &[0, 4, 2, 3][..]));
@@ -343,7 +343,7 @@ fn as_slices_and_as_slices_mut_follow_the_stored_order() {
 fn every_value_is_dropped_once() {
     let tracker = DropTracker::new();
     let mut map = DenseGenMap::new();
-    let keys: Vec<Key> = (0..12).map(|_| map.insert(tracker.make_item())).collect();
+    let keys: Vec<DefaultKey> = (0..12).map(|_| map.insert(tracker.make_item())).collect();
 
     drop(map.remove(keys[0]));
     drop(map.retire(keys[1]));
@@ -548,7 +548,7 @@ fn a_dense_error_says_which_storage_is_full() {
 #[cfg(feature = "arrayvec")]
 mod capped {
     use super::*;
-    use crate::{Split, SplitPair, SplitPairError};
+    use crate::{SplitKey, SplitPair, SplitPairError};
     use arrayvec::ArrayVec;
 
     /// A dense config whose slot storage holds `S` slots, and whose pair
@@ -556,7 +556,7 @@ mod capped {
     struct Caps<const S: usize, const V: usize, const K: usize>;
 
     impl<const S: usize, const V: usize, const K: usize> MapConfig for Caps<S, V, K> {
-        type KeyConfig = Split<u8, u8>;
+        type Key = SplitKey<u8, u8>;
     }
 
     impl<T, const S: usize, const V: usize, const K: usize> DenseGenMapConfig<T> for Caps<S, V, K> {

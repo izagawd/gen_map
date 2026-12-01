@@ -4,17 +4,17 @@ pub(crate) mod sparse;
 
 #[cfg(feature = "alloc")]
 use crate::config::DefaultMapConfig;
-use crate::config::{KeyConfig, MapConfig, SecondaryMapConfig};
+use crate::config::{MapConfig, SecondaryMapConfig};
 use crate::error::{
     check_disjoint_idxs, check_disjoint_keys, GetDisjointMutAtError, GetDisjointMutError,
     SecondaryInsertError, WithStorageError,
 };
 use crate::key::parity::{Even, Odd};
 use crate::key::piece::KeyPiece;
-use crate::key::Key;
+use crate::key::{Key, PlainIdx};
 use crate::len::sealed::Counter;
 use crate::len::{KeepLen, Len};
-use crate::map::{decrement_len, increment_len, size_hint, MapGen, MapIdx, MapKeyConfig};
+use crate::map::{decrement_len, increment_len, size_hint, MapGen, MapIdx, MapKey};
 use crate::parity_union::{Parity, ParityMut, ParityRef, ParityUnion};
 use crate::secondary::replace_strategy::ReplaceStrategy;
 use crate::slot::Slot;
@@ -151,7 +151,7 @@ type InsertResult<T, C> = Result<Option<T>, SecondaryInsertError<T, SecondarySto
 /// # Safety
 ///
 /// `position` must fit in the key's index type, and that index and
-/// `generation` must fit the key config together. Both hold for the
+/// `generation` must fit the key type together. Both hold for the
 /// position and generation of a slot that holds a value, because a secondary
 /// map only stores a value at the index of its key and under the key's
 /// generation.
@@ -159,22 +159,20 @@ type InsertResult<T, C> = Result<Option<T>, SecondaryInsertError<T, SecondarySto
 pub(crate) unsafe fn key_from_parts_unchecked<C: MapConfig>(
     position: usize,
     generation: Odd<MapGen<C>>,
-) -> Key<MapKeyConfig<C>> {
+) -> MapKey<C> {
     debug_assert!(
         MapIdx::<C>::from_usize(position)
             .and_then(KeyPiece::into_non_max)
-            .and_then(|idx| <MapKeyConfig<C> as KeyConfig>::pack(idx, generation))
+            .and_then(|idx| <MapKey<C> as Key>::pack(idx, generation))
             .is_some(),
         "the index and the generation fit the key"
     );
     // SAFETY: the caller promises that `position` fits in the index type,
-    // and that the index and `generation` fit the key config. An index that
-    // fits the key config is not the largest value of the index type.
+    // and that the index and `generation` fit the key type. An index that
+    // fits the key type is not the largest value of the index type.
     unsafe {
         let idx = MapIdx::<C>::from_usize_unchecked(position).into_non_max_unchecked();
-        Key::from_repr(<MapKeyConfig<C> as KeyConfig>::pack_unchecked(
-            idx, generation,
-        ))
+        <MapKey<C> as Key>::pack_unchecked(idx, generation)
     }
 }
 
@@ -184,8 +182,7 @@ pub(crate) unsafe fn key_from_parts_unchecked<C: MapConfig>(
 /// A `SecondaryMap` does not hand out keys. It stores values under keys
 /// that a `GenMap` handed out, to add data to the values of a `GenMap`
 /// without changing its value type. To use a `GenMap`'s keys, `C` must have
-/// the same [`KeyConfig`](crate::KeyConfig) as the `GenMap`'s config, so
-/// that both maps use the same key type.
+/// the same [`Key`](crate::MapConfig::Key) type as the `GenMap`'s config.
 ///
 /// Each value sits in a slot at its key's index, together with the key's
 /// generation, and only a key with that index and generation matches it.
@@ -222,7 +219,7 @@ pub struct SecondaryMap<
     #[cfg(not(feature = "alloc"))] C: SecondaryMapConfig<T>,
 > {
     // The position and the generation of every slot that holds a value fit
-    // the key config together. The map builds keys from its slots without
+    // the key type together. The map builds keys from its slots without
     // checks because of this.
     slots: Slots<T, C>,
     // `len` is the number of values, or `()` if the config keeps no count. No
@@ -374,14 +371,14 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
 
     /// Returns `true` if a value is stored under `key`.
     #[inline]
-    pub fn contains_key(&self, key: Key<MapKeyConfig<C>>) -> bool {
+    pub fn contains_key(&self, key: MapKey<C>) -> bool {
         self.get(key).is_some()
     }
 
     /// Returns a reference to the value stored under `key`, or `None` if
     /// there is none.
     #[inline]
-    pub fn get(&self, key: Key<MapKeyConfig<C>>) -> Option<&T> {
+    pub fn get(&self, key: MapKey<C>) -> Option<&T> {
         let position = key.plain_idx().into_usize()?;
         self.slots
             .as_slice()
@@ -392,7 +389,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// Returns a mutable reference to the value stored under `key`, or
     /// `None` if there is none.
     #[inline]
-    pub fn get_mut(&mut self, key: Key<MapKeyConfig<C>>) -> Option<&mut T> {
+    pub fn get_mut(&mut self, key: MapKey<C>) -> Option<&mut T> {
         let position = key.plain_idx().into_usize()?;
         self.slots
             .as_mut_slice()
@@ -409,7 +406,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// The map must have a value for `key`, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for it.
     #[inline]
-    pub unsafe fn get_unchecked(&self, key: Key<MapKeyConfig<C>>) -> &T {
+    pub unsafe fn get_unchecked(&self, key: MapKey<C>) -> &T {
         debug_assert!(self.contains_key(key));
         // SAFETY: the caller promises the map has a value for `key`, so the
         // key's index is the position of a slot in the storage. That
@@ -431,7 +428,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// The map must have a value for `key`, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for it.
     #[inline]
-    pub unsafe fn get_unchecked_mut(&mut self, key: Key<MapKeyConfig<C>>) -> &mut T {
+    pub unsafe fn get_unchecked_mut(&mut self, key: MapKey<C>) -> &mut T {
         debug_assert!(self.contains_key(key));
         // SAFETY: the same as in `get_unchecked`.
         unsafe {
@@ -445,7 +442,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// Returns the key of the value in the slot at `idx`, or `None` if there
     /// is no slot at `idx` or the slot holds no value.
     #[inline]
-    pub fn key_at(&self, idx: MapIdx<C>) -> Option<Key<MapKeyConfig<C>>> {
+    pub fn key_at(&self, idx: MapIdx<C>) -> Option<MapKey<C>> {
         let position = idx.into_usize()?;
         let (generation, _) = occupied(self.slots.as_slice().get(position)?)?;
         // SAFETY: the slot at `position` holds a value under `generation`, so
@@ -465,7 +462,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// [`Odd`](crate::Odd), so building a key from that generation is
     /// undefined behavior.
     #[inline]
-    pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> Key<MapKeyConfig<C>> {
+    pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> MapKey<C> {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the caller promises a slot at `idx` that holds a value. So
         // `idx` fits in `usize` and points at a slot in bounds, the slot's
@@ -480,7 +477,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// Returns the key and a reference to the value in the slot at `idx`, or
     /// `None` if there is no slot at `idx` or the slot holds no value.
     #[inline]
-    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &T)> {
+    pub fn get_at(&self, idx: MapIdx<C>) -> Option<(MapKey<C>, &T)> {
         let position = idx.into_usize()?;
         let (generation, value) = occupied(self.slots.as_slice().get(position)?)?;
         // SAFETY: the slot at `position` holds a value under `generation`, so
@@ -493,7 +490,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// `idx`, or `None` if there is no slot at `idx` or the slot holds no
     /// value. See [`get_at`](Self::get_at).
     #[inline]
-    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(Key<MapKeyConfig<C>>, &mut T)> {
+    pub fn get_at_mut(&mut self, idx: MapIdx<C>) -> Option<(MapKey<C>, &mut T)> {
         let position = idx.into_usize()?;
         let (generation, value) = occupied_mut(self.slots.as_mut_slice().get_mut(position)?)?;
         // SAFETY: the slot at `position` holds a value under `generation`, so
@@ -513,7 +510,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// read as if it held a value and the key gets built using generation
     /// zero, both of which are undefined behavior.
     #[inline]
-    pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (Key<MapKeyConfig<C>>, &T) {
+    pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (MapKey<C>, &T) {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the same as in `key_at_unchecked`. The slot holds a value,
         // so reading it as one is sound.
@@ -535,10 +532,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// The rules are the same as for
     /// [`get_at_unchecked`](Self::get_at_unchecked).
     #[inline]
-    pub unsafe fn get_at_unchecked_mut(
-        &mut self,
-        idx: MapIdx<C>,
-    ) -> (Key<MapKeyConfig<C>>, &mut T) {
+    pub unsafe fn get_at_unchecked_mut(&mut self, idx: MapIdx<C>) -> (MapKey<C>, &mut T) {
         debug_assert!(self.key_at(idx).is_some());
         // SAFETY: the same as in `get_at_unchecked`.
         unsafe {
@@ -603,7 +597,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::{GenMap, GetDisjointMutAtError, SecondaryMap};
+    /// use gen_map::{GenMap, GetDisjointMutAtError, Key, SecondaryMap};
     ///
     /// let mut keys = GenMap::new();
     /// let a = keys.insert(());
@@ -628,7 +622,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     pub fn get_disjoint_mut_at<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> Result<[(Key<MapKeyConfig<C>>, &mut T); N], GetDisjointMutAtError> {
+    ) -> Result<[(MapKey<C>, &mut T); N], GetDisjointMutAtError> {
         check_disjoint_idxs(&idxs, |idx| self.key_at(*idx).is_some())?;
         // SAFETY: every index was just found to point at a slot that holds
         // a value, and every index is distinct.
@@ -648,7 +642,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     pub unsafe fn get_disjoint_mut_at_unchecked<const N: usize>(
         &mut self,
         idxs: [MapIdx<C>; N],
-    ) -> [(Key<MapKeyConfig<C>>, &mut T); N] {
+    ) -> [(MapKey<C>, &mut T); N] {
         debug_assert!(check_disjoint_idxs(&idxs, |idx| self.key_at(*idx).is_some()).is_ok());
         let slots = self.slots.as_mut_slice().as_mut_ptr();
         idxs.map(|idx| {
@@ -703,7 +697,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     #[inline]
     pub fn get_disjoint_mut<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> Result<[&mut T; N], GetDisjointMutError> {
         check_disjoint_keys(&keys, |key| self.contains_key(key))?;
         // SAFETY: every key was just found to have a value, and every index
@@ -725,7 +719,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     #[inline]
     pub unsafe fn get_disjoint_mut_unchecked<const N: usize>(
         &mut self,
-        keys: [Key<MapKeyConfig<C>>; N],
+        keys: [MapKey<C>; N],
     ) -> [&mut T; N] {
         debug_assert!(check_disjoint_keys(&keys, |key| self.contains_key(key)).is_ok());
         let slots = self.slots.as_mut_slice().as_mut_ptr();
@@ -746,7 +740,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// Panics if `try_insert` returns an error. Use
     /// [`try_insert`](Self::try_insert) to get the value back instead.
     #[inline]
-    pub fn insert(&mut self, key: Key<MapKeyConfig<C>>, value: T) -> Option<T> {
+    pub fn insert(&mut self, key: MapKey<C>, value: T) -> Option<T> {
         self.try_insert(key, value).unwrap()
     }
 
@@ -772,7 +766,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// # Examples
     ///
     /// ```
-    /// use gen_map::{GenMap, SecondaryInsertError, SecondaryMap};
+    /// use gen_map::{GenMap, Key, SecondaryInsertError, SecondaryMap};
     ///
     /// let mut people = GenMap::new();
     /// let mut ages = SecondaryMap::new();
@@ -790,7 +784,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// assert!(matches!(ages.try_insert(alice, 32), Err(SecondaryInsertError::Refused(32))));
     /// assert_eq!(ages[bob], 25);
     /// ```
-    pub fn try_insert(&mut self, key: Key<MapKeyConfig<C>>, value: T) -> InsertResult<T, C> {
+    pub fn try_insert(&mut self, key: MapKey<C>, value: T) -> InsertResult<T, C> {
         let generation = key.generation();
         let slot = key
             .plain_idx()
@@ -821,7 +815,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
                 Ok(None)
             }
             Some(current)
-                if <Strategy<T, C> as ReplaceStrategy<MapKeyConfig<C>>>::replaces(
+                if <Strategy<T, C> as ReplaceStrategy<MapKey<C>>>::replaces(
                     current, generation,
                 ) =>
             {
@@ -835,7 +829,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// `None` if there is none. The slot stays in the storage without a
     /// value.
     #[inline]
-    pub fn remove(&mut self, key: Key<MapKeyConfig<C>>) -> Option<T> {
+    pub fn remove(&mut self, key: MapKey<C>) -> Option<T> {
         let position = key.plain_idx().into_usize()?;
         let slot = self.slots.as_mut_slice().get_mut(position)?;
         slot.get_odd(key.generation())?;
@@ -860,7 +854,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// map.retain(|_, value| *value % 2 == 0);
     /// assert_eq!(map.len(), 2);
     /// ```
-    pub fn retain<F: FnMut(Key<MapKeyConfig<C>>, &mut T) -> bool>(&mut self, mut f: F) {
+    pub fn retain<F: FnMut(MapKey<C>, &mut T) -> bool>(&mut self, mut f: F) {
         for (position, slot) in self.slots.as_mut_slice().iter_mut().enumerate() {
             if let Some((generation, value)) = occupied_mut(slot) {
                 // SAFETY: the slot at `position` holds a value under
@@ -1021,13 +1015,16 @@ where
     }
 }
 
-impl<T: fmt::Debug, C: SecondaryMapConfig<T>> fmt::Debug for SecondaryMap<T, C> {
+impl<T: fmt::Debug, C: SecondaryMapConfig<T>> fmt::Debug for SecondaryMap<T, C>
+where
+    MapKey<C>: fmt::Debug,
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_map().entries(self.iter()).finish()
     }
 }
 
-impl<T, C: SecondaryMapConfig<T>> Index<Key<MapKeyConfig<C>>> for SecondaryMap<T, C> {
+impl<T, C: SecondaryMapConfig<T>> Index<MapKey<C>> for SecondaryMap<T, C> {
     type Output = T;
 
     /// Returns a reference to the value stored under `key`.
@@ -1036,19 +1033,19 @@ impl<T, C: SecondaryMapConfig<T>> Index<Key<MapKeyConfig<C>>> for SecondaryMap<T
     ///
     /// Panics if no value is stored under `key`.
     #[inline]
-    fn index(&self, key: Key<MapKeyConfig<C>>) -> &T {
+    fn index(&self, key: MapKey<C>) -> &T {
         self.get(key).expect("invalid SecondaryMap key")
     }
 }
 
-impl<T, C: SecondaryMapConfig<T>> IndexMut<Key<MapKeyConfig<C>>> for SecondaryMap<T, C> {
+impl<T, C: SecondaryMapConfig<T>> IndexMut<MapKey<C>> for SecondaryMap<T, C> {
     /// Returns a mutable reference to the value stored under `key`.
     ///
     /// # Panics
     ///
     /// Panics if no value is stored under `key`.
     #[inline]
-    fn index_mut(&mut self, key: Key<MapKeyConfig<C>>) -> &mut T {
+    fn index_mut(&mut self, key: MapKey<C>) -> &mut T {
         self.get_mut(key).expect("invalid SecondaryMap key")
     }
 }
@@ -1063,7 +1060,7 @@ pub struct SecondaryIter<'a, T, C: SecondaryMapConfig<T>> {
 }
 
 impl<'a, T, C: SecondaryMapConfig<T>> Iterator for SecondaryIter<'a, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a T);
+    type Item = (MapKey<C>, &'a T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1130,7 +1127,7 @@ pub struct SecondaryIterMut<'a, T, C: SecondaryMapConfig<T>> {
 }
 
 impl<'a, T, C: SecondaryMapConfig<T>> Iterator for SecondaryIterMut<'a, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a mut T);
+    type Item = (MapKey<C>, &'a mut T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1182,7 +1179,7 @@ pub struct SecondaryKeys<'a, T, C: SecondaryMapConfig<T>> {
 }
 
 impl<T, C: SecondaryMapConfig<T>> Iterator for SecondaryKeys<'_, T, C> {
-    type Item = Key<MapKeyConfig<C>>;
+    type Item = MapKey<C>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1295,7 +1292,7 @@ pub struct SecondaryDrain<'a, T, C: SecondaryMapConfig<T>> {
 }
 
 impl<T, C: SecondaryMapConfig<T>> Iterator for SecondaryDrain<'_, T, C> {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1350,7 +1347,7 @@ impl<T, C: SecondaryMapConfig<T>> Iterator for SecondaryIntoIter<T, C>
 where
     Slots<T, C>: IntoIterator<Item = SecondaryMapSlot<T, C>>,
 {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
@@ -1411,7 +1408,7 @@ impl<T, C: SecondaryMapConfig<T>> IntoIterator for SecondaryMap<T, C>
 where
     Slots<T, C>: IntoIterator<Item = SecondaryMapSlot<T, C>>,
 {
-    type Item = (Key<MapKeyConfig<C>>, T);
+    type Item = (MapKey<C>, T);
     type IntoIter = SecondaryIntoIter<T, C>;
 
     #[inline]
@@ -1424,7 +1421,7 @@ where
 }
 
 impl<'a, T, C: SecondaryMapConfig<T>> IntoIterator for &'a SecondaryMap<T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a T);
+    type Item = (MapKey<C>, &'a T);
     type IntoIter = SecondaryIter<'a, T, C>;
 
     #[inline]
@@ -1434,7 +1431,7 @@ impl<'a, T, C: SecondaryMapConfig<T>> IntoIterator for &'a SecondaryMap<T, C> {
 }
 
 impl<'a, T, C: SecondaryMapConfig<T>> IntoIterator for &'a mut SecondaryMap<T, C> {
-    type Item = (Key<MapKeyConfig<C>>, &'a mut T);
+    type Item = (MapKey<C>, &'a mut T);
     type IntoIter = SecondaryIterMut<'a, T, C>;
 
     #[inline]
@@ -1467,7 +1464,7 @@ impl<'a, T, C: SecondaryMapConfig<T>> IntoIterator for &'a mut SecondaryMap<T, C
 /// # Examples
 ///
 /// ```
-/// use gen_map::{GenMap, ParityUnion, SecondaryMap, SecondaryMapRawParts, Slot};
+/// use gen_map::{GenMap, Key, ParityUnion, SecondaryMap, SecondaryMapRawParts, Slot};
 ///
 /// let mut people = GenMap::new();
 /// let alice = people.insert("Alice");
