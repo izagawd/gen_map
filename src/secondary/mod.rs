@@ -177,10 +177,10 @@ pub(crate) unsafe fn key_from_parts_unchecked<C: MapConfig>(
 /// A map from the keys of a [`GenMap`](crate::GenMap) to values of type
 /// `T`, configured by `C`.
 ///
-/// A `SecondaryMap` does not hand out keys. It stores values under keys
-/// that a `GenMap` handed out, to add data to the values of a `GenMap`
-/// without changing its value type. To use a `GenMap`'s keys, `C` must have
-/// the same [`Key`](crate::MapConfig::Key) type as the `GenMap`'s config.
+/// A `SecondaryMap` stores values under keys that a `GenMap` handed out, to
+/// add data to the values of a `GenMap` without changing its value type. To
+/// use a `GenMap`'s keys, `C` must have the same
+/// [`Key`](crate::MapConfig::Key) type as the `GenMap`'s config.
 ///
 /// Each value sits in a slot at its key's index, together with the key's
 /// generation, and only a key with that index and generation matches it.
@@ -740,7 +740,6 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     ///
     /// Hands `value` back, and leaves the map as it was, if the strategy
     /// kept the old value or the storage could not make room for the slots.
-    /// The [`SecondaryInsertError`] variant says which of the two happened.
     ///
     /// # Examples
     ///
@@ -1305,10 +1304,7 @@ impl<T, C: SecondaryMapConfig<T>> Drop for SecondaryDrain<'_, T, C> {
 }
 
 /// Owning iterator over `(key, value)` pairs, in index order. It is created
-/// by consuming a map with `into_iter`, which a map only has when its storage
-/// implements `IntoIterator`. It implements `DoubleEndedIterator` only when
-/// the storage's iterator implements both `DoubleEndedIterator` and
-/// `ExactSizeIterator`.
+/// by consuming a map with `into_iter`.
 pub struct SecondaryIntoIter<T, C: SecondaryMapConfig<T>>
 where
     Slots<T, C>: IntoIterator<Item = SecondaryMapSlot<T, C>>,

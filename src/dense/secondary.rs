@@ -866,9 +866,7 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
             }
         }
         // Emptying a slot drops no value, so the slots already describe an
-        // empty map when the pair storage drops the keys and values, and
-        // `PairStorage` promises that the pair storage is empty afterwards,
-        // even when dropping a value panics.
+        // empty map when the pair storage drops the keys and values.
         self.pairs.clear();
     }
 

@@ -558,8 +558,7 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
     }
 
     /// Returns the key and a reference to the value in the slot at `idx`, or
-    /// `None` if there is no slot at `idx` or the slot holds no value. A slot
-    /// holds no value while it is vacant, detached or retired.
+    /// `None` if there is no slot at `idx` or the slot holds no value.
     #[inline]
     pub fn get_at(&self, idx: MapIdx<C>) -> Option<(MapKey<C>, &T)> {
         match self.slots.as_slice().get(idx.into_usize()?)?.as_parity() {
@@ -647,8 +646,7 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
 
     /// Returns the position of the value in the slot at `idx` in the second
     /// slice of [`as_slices`](Self::as_slices), or `None` if there is no slot
-    /// at `idx` or the slot holds no value. A slot holds no value while it is
-    /// vacant, detached or retired.
+    /// at `idx` or the slot holds no value.
     ///
     /// # Examples
     ///
@@ -1070,7 +1068,6 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
     pub fn try_reserve_key(&mut self) -> Result<MapKey<C>, FullError<SlotsError<T, C>>> {
         let target = self.next_slot()?;
         let detached = detached_generation::<C>(target.generation);
-        // A detached slot stores its own index, which `detached_slot` checks.
         if target.from_free_list {
             // SAFETY: `target.idx` is the index of the slot that was first on
             // the free list when `next_slot` looked, and nothing has changed
@@ -1109,9 +1106,7 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
             }
         }
         // Freeing a slot drops no value, so the slots already describe an
-        // empty map when the pair storage drops the keys and values, and
-        // `PairStorage` promises that the pair storage is empty afterwards,
-        // even when dropping a value panics.
+        // empty map when the pair storage drops the keys and values.
         self.pairs.clear();
     }
 
@@ -1298,9 +1293,6 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
     /// When a slot has to be pushed, this makes sure there is room for it, so
     /// that the push in [`fill`](Self::fill) or
     /// [`try_reserve_key`](Self::try_reserve_key) cannot fail.
-    ///
-    /// When the keys have no index left for a new slot and the slot storage is
-    /// also full, the error is `IndexExhausted`.
     #[inline]
     fn next_slot(&mut self) -> Result<Target<C>, FullError<SlotsError<T, C>>> {
         let (idx, generation, from_free_list) = if self.next_free != no_slot::<C>() {
@@ -1399,9 +1391,7 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
             .as_mut_slice()
             .get_mut(key.plain_idx().into_usize()?)?;
         slot.get_odd(key.generation())?;
-        // A retired slot has generation zero and `no_slot` as its link. This
-        // method does not put the slot on the free list, so no insert can use
-        // it again.
+        // A retired slot has generation zero and `no_slot` as its link.
         // SAFETY: the slot's generation matched the key's, which is odd.
         let stored_position = unsafe { slot.replace_odd_unchecked(Even::ZERO, no_slot::<C>()) };
         // SAFETY: `stored_position` is the position the key's slot stored,
@@ -1436,7 +1426,6 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
             .get_mut(key.plain_idx().into_usize()?)?;
         slot.get_odd(key.generation())?;
         let detached = detached_generation::<C>(key.generation());
-        // A detached slot stores its own index, which `detached_slot` checks.
         // SAFETY: the slot's generation matched the key's, which is odd.
         let stored_position = unsafe { slot.replace_odd_unchecked(detached, key.plain_idx()) };
         // SAFETY: `stored_position` is the position the key's slot stored,
@@ -1822,11 +1811,8 @@ pub type DenseValues<'a, T> = core::slice::Iter<'a, T>;
 pub type DenseValuesMut<'a, T> = core::slice::IterMut<'a, T>;
 
 /// Owning iterator over `(key, value)` pairs, in the order the values were
-/// stored. It is created by consuming a dense map with `into_iter`, which a
-/// dense map only has when its pair storage implements `IntoIterator`. Its
-/// type parameter is the map's pair storage. It implements
-/// `DoubleEndedIterator` when the pair storage's iterator implements
-/// `DoubleEndedIterator` and `ExactSizeIterator`.
+/// stored. It is created by consuming a dense map with `into_iter`. Its type
+/// parameter is the map's pair storage.
 pub struct DenseIntoIter<P: IntoIterator> {
     pub(crate) pairs: P::IntoIter,
 }
@@ -1855,9 +1841,8 @@ where
     }
 }
 
-// `PairStorage` requires the iterator of a pair storage to give an exact size
-// hint and to keep returning `None` once it runs out, so this iterator is
-// exact and fused too.
+// `PairStorage` requires the iterator of a pair storage to be exact and
+// fused, so this iterator is too.
 impl<P: IntoIterator> ExactSizeIterator for DenseIntoIter<P> {}
 impl<P: IntoIterator> FusedIterator for DenseIntoIter<P> {}
 

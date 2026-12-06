@@ -665,8 +665,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     }
 
     /// Returns the key and a reference to the value in the slot at `idx`, or
-    /// `None` if there is no slot at `idx` or the slot holds no value. A slot
-    /// holds no value while it is vacant, detached or retired.
+    /// `None` if there is no slot at `idx` or the slot holds no value.
     #[inline]
     pub fn get_at(&self, idx: MapIdx<C>) -> Option<(MapKey<C>, &T)> {
         match self.slots.as_slice().get(idx.into_usize()?)?.as_parity() {
@@ -1061,9 +1060,6 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// When a slot has to be pushed, this makes sure there is room for it, so
     /// that the push in [`fill`](Self::fill) or
     /// [`try_reserve_key`](Self::try_reserve_key) cannot fail.
-    ///
-    /// When the keys have no index left for a new slot and the storage is
-    /// also full, the error is `IndexExhausted`.
     #[inline]
     fn next_target(&mut self) -> Result<Target<C>, FullError<StorageError<T, C>>> {
         let (idx, generation, from_free_list) = if self.next_free != no_slot::<C>() {
@@ -1190,9 +1186,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
             .get_mut(key.plain_idx().into_usize()?)?;
         slot.get_odd(key.generation())?;
         decrement_len(&mut self.len);
-        // A retired slot has generation zero and `no_slot` as its link. This
-        // method does not put the slot on the free list, so no insert can use
-        // it again.
+        // A retired slot has generation zero and `no_slot` as its link.
         // SAFETY: the slot's generation matched the key's, which is odd.
         Some(unsafe { slot.replace_odd_unchecked(Even::ZERO, no_slot::<C>()) })
     }
@@ -1256,7 +1250,6 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
         slot.get_odd(key.generation())?;
         decrement_len(&mut self.len);
         let detached = detached_generation::<C>(key.generation());
-        // A detached slot stores its own index, which `detached_slot` checks.
         // SAFETY: the slot's generation matched the key's, which is odd.
         Some(unsafe { slot.replace_odd_unchecked(detached, key.plain_idx()) })
     }
@@ -1817,9 +1810,7 @@ impl<T, C: GenMapConfig<T, Len = KeepLen>> ExactSizeIterator for ValuesMut<'_, T
 impl<T, C: GenMapConfig<T>> FusedIterator for ValuesMut<'_, T, C> {}
 
 /// Owning iterator over `(key, value)` pairs. It is created by consuming a map
-/// with `into_iter`, which a map only has when its storage implements
-/// `IntoIterator`. It implements `DoubleEndedIterator` only when the storage's
-/// iterator implements both `DoubleEndedIterator` and `ExactSizeIterator`.
+/// with `into_iter`.
 pub struct IntoIter<T, C: GenMapConfig<T>>
 where
     Slots<T, C>: IntoIterator<Item = MapSlot<T, C>>,

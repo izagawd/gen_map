@@ -65,14 +65,11 @@ unsafe fn key_from_parts_unchecked<C: MapConfig>(
 /// It accepts the same keys as a [`SecondaryMap`](crate::SecondaryMap) with
 /// the same key type, and the [`ReplaceStrategy`](crate::ReplaceStrategy)
 /// of its config decides whether an insert replaces a value.
-/// The difference is where the values live. A `SecondaryMap` keeps a
-/// slot at every index up to the highest index that an insert has used, even
-/// where no value is stored. A `SparseSecondaryMap` keeps each value in a
-/// `HashMap` under the index of its key, together with the key's generation,
-/// and keeps nothing for an index without a value. So it uses less memory than
-/// a `SecondaryMap` when only a few of a `GenMap`'s keys have a value in it. A
-/// lookup hashes the key's index, so it takes longer than a lookup in a
-/// `SecondaryMap`.
+/// The difference is where the values live. A `SparseSecondaryMap` keeps each
+/// value in a `HashMap` under the index of its key, together with the key's
+/// generation, so it uses less memory than a `SecondaryMap` when only a few of
+/// a `GenMap`'s keys have a value in it. A lookup hashes the key's index, so it
+/// takes longer than a lookup in a `SecondaryMap`.
 ///
 /// `C` defaults to [`DefaultMapConfig`], and `S` defaults to std's
 /// `RandomState`. The map needs the `std` feature.
@@ -519,8 +516,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// Hands `value` back, and leaves the values in the map as they were, if
     /// the strategy kept the old value or the `HashMap` could not make room for
     /// one more value. The map makes that room before it looks the index up,
-    /// even when `value` ends up replacing a value. The
-    /// [`SecondaryInsertError`] variant says which of the two happened.
+    /// even when `value` ends up replacing a value.
     ///
     /// # Examples
     ///
