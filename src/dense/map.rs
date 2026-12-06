@@ -1928,7 +1928,6 @@ pub struct DenseGenMapRawParts<
 
 impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
     /// Takes the map apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again.
     #[inline]
     pub fn into_raw_parts(self) -> DenseGenMapRawParts<T, C> {
         let Self {
