@@ -130,9 +130,7 @@ fn attach_fails_for_a_removed_key() {
     let key = map.insert(1);
     map.remove(key);
     // Like a detached slot, the removed slot now has a generation one above
-    // the key's. It is the only slot on the free list, so its link is the
-    // largest value of the index type, which ends the list. A detached slot
-    // links to itself instead, which is how `attach` tells the two apart.
+    // the key's, but the index it stores in place of a value is not its own.
     assert_not_detached(&mut map, key, 2);
 }
 

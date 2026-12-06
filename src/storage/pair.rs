@@ -17,20 +17,10 @@ use core::mem::DropGuard;
 /// The built-in pair storages are [`PairVec`](crate::PairVec) and
 /// [`SplitPair`].
 ///
-/// A pair storage whose capacity can grow past what it was created with also
-/// implements the [`ReservePairStorage`] marker. A pair storage that can be
-/// created with no pairs and no arguments implements [`Empty`]. A pair storage
-/// that can be created with room for a number of pairs chosen at runtime
-/// implements [`WithCapacity`]. A pair storage that implements `IntoIterator`
-/// gives a dense map an owning `into_iter`, and a dense map implements `Clone`
-/// when its slot storage and its pair storage do.
-///
 /// # Safety
 ///
-/// A dense map reads its keys and values without bounds checks at the
-/// positions its slots store, and it reads the key at a position to find the
-/// slot of the value at the same position. So a pair storage must behave like
-/// two `Vec`s that always change together, in the ways listed below.
+/// The dense maps' unsafe code relies on a pair storage to behave like two
+/// `Vec`s that always change together, in the ways listed below.
 ///
 /// - [`slices`](Self::slices) and [`slices_mut`](Self::slices_mut) must
 ///   return exactly the pairs pushed with
@@ -78,12 +68,10 @@ use core::mem::DropGuard;
 ///   a clone of each pair of the source in the same way. The dense maps clone
 ///   their pair storages with these methods.
 pub unsafe trait PairStorage {
-    /// The type of the items in the first slice. A dense map keeps its keys
-    /// in this slice.
+    /// The type of the items in the first slice.
     type First;
 
-    /// The type of the items in the second slice. A dense map keeps its
-    /// values in this slice.
+    /// The type of the items in the second slice.
     type Second;
 
     /// Why the storage could not make room for another pair.
@@ -183,10 +171,7 @@ pub trait ReservePairStorage: PairStorage {}
 /// an `ArrayVec`.
 ///
 /// The capacity of a `SplitPair` is the smaller of the capacities of its two
-/// storages. A `SplitPair` implements [`ReservePairStorage`] when both
-/// storages implement [`ReserveStorage`], [`Empty`] when both storages
-/// implement `Empty`, [`WithCapacity`] when both storages implement
-/// `WithCapacity`, and `Clone` when both storages implement `Clone`.
+/// storages.
 ///
 /// # Examples
 ///
@@ -477,10 +462,7 @@ where
 }
 
 /// Owning iterator over the pairs of a [`SplitPair`], in the order they were
-/// pushed. It is created by consuming a `SplitPair` with `into_iter`, which a
-/// `SplitPair` only has when both of its storages implement `IntoIterator`. It
-/// implements `DoubleEndedIterator` when the iterators of both storages
-/// implement `DoubleEndedIterator` and `ExactSizeIterator`.
+/// pushed. It is created by consuming a `SplitPair` with `into_iter`.
 pub struct SplitPairIntoIter<A: IntoIterator, B: IntoIterator> {
     first: A::IntoIter,
     second: B::IntoIter,
@@ -494,9 +476,8 @@ impl<A: IntoIterator, B: IntoIterator> Iterator for SplitPairIntoIter<A, B> {
         Some((self.first.next()?, self.second.next()?))
     }
 
-    // `SliceStorage` requires the size hint of each storage's iterator to be
-    // exact, and the two storages hold the same number of items, so the hint
-    // of the first one is the hint for the pairs.
+    // The iterators of the two storages have the same number of items left, so
+    // the size hint of the first one is the hint for the pairs.
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.first.size_hint()
@@ -514,8 +495,7 @@ where
     }
 }
 
-// `SliceStorage` requires the iterator of each storage to give an exact size
-// hint and to keep returning `None` once it runs out, so this iterator is exact
-// and fused too.
+// `SliceStorage` requires the iterator of each storage to be exact and fused,
+// so this iterator is too.
 impl<A: IntoIterator, B: IntoIterator> ExactSizeIterator for SplitPairIntoIter<A, B> {}
 impl<A: IntoIterator, B: IntoIterator> FusedIterator for SplitPairIntoIter<A, B> {}

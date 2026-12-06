@@ -75,8 +75,7 @@ pub unsafe trait Key: Copy {
         }
     }
 
-    /// Returns the index of the slot this key refers to. The index is never
-    /// the largest value of `Self::Idx`.
+    /// Returns the index of the slot this key refers to.
     fn idx(self) -> <Self::Idx as KeyPiece>::NonMax;
 
     /// Returns the generation the key's slot has while the slot holds the

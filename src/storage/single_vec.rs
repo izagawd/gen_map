@@ -33,9 +33,6 @@ use core::slice;
 /// it never allocates, and its capacity is the most items its length type can
 /// count.
 ///
-/// A `SingleVec` drops its items in its own `Drop` implementation, so the
-/// compiler requires everything its items borrow to outlive it.
-///
 /// # Examples
 ///
 /// ```
@@ -158,8 +155,7 @@ impl<T, L: KeyPiece> SingleVec<T, L> {
     ///
     /// Panics if the length type cannot count `capacity` items, or if a
     /// buffer with room for them would take more than `isize::MAX` bytes. If
-    /// the allocation fails, `with_capacity` calls `handle_alloc_error`, which
-    /// aborts the program by default.
+    /// the allocation fails, `with_capacity` calls `handle_alloc_error`.
     #[inline]
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
@@ -197,8 +193,7 @@ impl<T, L: KeyPiece, A: Allocator> SingleVec<T, L, A> {
     ///
     /// Panics if the length type cannot count `capacity` items, or if a
     /// buffer with room for them would take more than `isize::MAX` bytes. If
-    /// the allocation fails, `with_capacity_in` calls `handle_alloc_error`,
-    /// which aborts the program by default.
+    /// the allocation fails, `with_capacity_in` calls `handle_alloc_error`.
     #[inline]
     #[must_use]
     pub fn with_capacity_in(capacity: usize, allocator: A) -> Self {
@@ -223,8 +218,7 @@ impl<T, L: KeyPiece, A: Allocator> SingleVec<T, L, A> {
     ///
     /// Panics if the `SingleVec` would hold more items than its length type can
     /// count, or need a buffer that takes more than `isize::MAX` bytes. If an
-    /// allocation fails, `push` calls `handle_alloc_error`, which aborts the
-    /// program by default.
+    /// allocation fails, `push` calls `handle_alloc_error`.
     #[inline]
     pub fn push(&mut self, item: T) {
         if let Err(error) = self.make_room(1) {
@@ -514,9 +508,7 @@ unsafe impl<T: Sync, L: KeyPiece, A: Allocator + Sync> Sync for SingleVec<T, L, 
 
 impl<T: Clone, L: KeyPiece, A: Allocator + Clone> Clone for SingleVec<T, L, A> {
     /// Allocates the buffer of the clone from a clone of the allocator of
-    /// `self`. Each of the two vecs frees its buffer through its own
-    /// allocator, so neither allocator has to be able to free what the other
-    /// one allocated.
+    /// `self`.
     fn clone(&self) -> Self {
         let mut clone = Self::with_capacity_in(self.buffer.len(), self.buffer.allocator.clone());
         // SAFETY: `with_capacity_in` just made `clone` with no items and room
@@ -728,15 +720,11 @@ unsafe impl<T: Sync, L: KeyPiece, A: Allocator + Sync> Sync for SingleVecIntoIte
 pub struct SingleVecRawParts<T, L: KeyPiece = usize, A: Allocator = Global> {
     // These fields are in the same order as the fields of the buffer of a
     // `SingleVec`, so the two structs can be read side by side.
-    // `into_raw_parts` and `from_raw_parts` list every field of both, so the
-    // compiler catches a field that only one struct has, but not a change in
-    // order.
     /// `pointer` points at the buffer, which has room for `capacity` items.
     pub pointer: NonNull<T>,
     /// `capacity` is how many items the buffer has room for.
     pub capacity: L,
-    /// `len` is the number of items. The first `len` items of the buffer are
-    /// initialized.
+    /// `len` is the number of items.
     pub len: L,
     /// `allocator` is the allocator of the vec. It allocates and frees the
     /// buffer.
@@ -744,11 +732,8 @@ pub struct SingleVecRawParts<T, L: KeyPiece = usize, A: Allocator = Global> {
 }
 
 impl<T, L: KeyPiece, A: Allocator> SingleVec<T, L, A> {
-    /// Takes the vec apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a vec from them again,
-    /// and [`SingleVecRawParts`] lists the rules they follow. Nothing drops
-    /// the items or frees the buffer until a vec is built from the parts
-    /// again.
+    /// Takes the vec apart into its fields. Nothing drops the items or frees
+    /// the buffer until a vec is built from the parts again.
     ///
     /// # Examples
     ///
@@ -796,9 +781,7 @@ impl<T, L: KeyPiece, A: Allocator> SingleVec<T, L, A> {
     ///
     /// # Safety
     ///
-    /// `parts` must follow every rule listed on [`SingleVecRawParts`]. The
-    /// vec's methods rely on those rules, and parts that break one can make
-    /// them cause undefined behavior.
+    /// `parts` must follow every rule listed on [`SingleVecRawParts`].
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: SingleVecRawParts<T, L, A>) -> Self {

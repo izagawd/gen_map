@@ -28,8 +28,7 @@ pub struct SparseSlot<G: KeyPiece, T> {
 /// with config `C` keeps its values under indices of this type.
 type NonMaxIdx<C> = <MapIdx<C> as KeyPiece>::NonMax;
 
-/// A map with config `C` and hasher `S` keeps its values in this `HashMap`,
-/// under the indices of their keys.
+/// A map with config `C` and hasher `S` keeps its values in this `HashMap`.
 type Slots<T, C, S> = HashMap<NonMaxIdx<C>, SparseSlot<MapGen<C>, T>, S>;
 
 /// `Strategy<T, C>` is the replace strategy that config `C` gives a map that
@@ -66,14 +65,11 @@ unsafe fn key_from_parts_unchecked<C: MapConfig>(
 /// It accepts the same keys as a [`SecondaryMap`](crate::SecondaryMap) with
 /// the same key type, and the [`ReplaceStrategy`](crate::ReplaceStrategy)
 /// of its config decides whether an insert replaces a value.
-/// The difference is where the values live. A `SecondaryMap` keeps a
-/// slot at every index up to the highest index that an insert has used, even
-/// where no value is stored. A `SparseSecondaryMap` keeps each value in a
-/// `HashMap` under the index of its key, together with the key's generation,
-/// and keeps nothing for an index without a value. So it uses less memory than
-/// a `SecondaryMap` when only a few of a `GenMap`'s keys have a value in it. A
-/// lookup hashes the key's index, so it takes longer than a lookup in a
-/// `SecondaryMap`.
+/// The difference is where the values live. A `SparseSecondaryMap` keeps each
+/// value in a `HashMap` under the index of its key, together with the key's
+/// generation, so it uses less memory than a `SecondaryMap` when only a few of
+/// a `GenMap`'s keys have a value in it. A lookup hashes the key's index, so it
+/// takes longer than a lookup in a `SecondaryMap`.
 ///
 /// `C` defaults to [`DefaultMapConfig`], and `S` defaults to std's
 /// `RandomState`. The map needs the `std` feature.
@@ -96,8 +92,9 @@ unsafe fn key_from_parts_unchecked<C: MapConfig>(
 #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub struct SparseSecondaryMap<T, C: SparseSecondaryMapConfig<T> = DefaultMapConfig, S = RandomState>
 {
-    /// The `HashMap` holds each value under the index of its key, together with
-    /// that key's generation, so the map builds keys from them without checks.
+    /// Every index in the `HashMap` and the generation of the slot under it
+    /// fit the key type together, so the map builds keys from them without
+    /// checks.
     slots: Slots<T, C, S>,
 }
 
@@ -519,8 +516,7 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     /// Hands `value` back, and leaves the values in the map as they were, if
     /// the strategy kept the old value or the `HashMap` could not make room for
     /// one more value. The map makes that room before it looks the index up,
-    /// even when `value` ends up replacing a value. The
-    /// [`SecondaryInsertError`] variant says which of the two happened.
+    /// even when `value` ends up replacing a value.
     ///
     /// # Examples
     ///
@@ -1075,9 +1071,7 @@ impl<G: KeyPiece, T: fmt::Debug> fmt::Debug for SparseSlot<G, T> {
 }
 
 /// A [`SparseSecondaryMap`] keeps each of its values in a [`SparseSlot`] of
-/// this type. The map's `HashMap` holds each slot under the index of its
-/// value's key, and the slot stores the value together with the generation of
-/// that key. The map removes a slot when it removes the slot's value, so every
+/// this type. The map removes a slot when it removes the slot's value, so every
 /// slot holds a value.
 pub type SparseSecondaryMapSlot<T, C> = SparseSlot<MapGen<C>, T>;
 
@@ -1120,20 +1114,12 @@ pub struct SparseSecondaryMapRawParts<
     C: SparseSecondaryMapConfig<T> = DefaultMapConfig,
     S = RandomState,
 > {
-    // These fields are in the same order as the fields of `SparseSecondaryMap`,
-    // so the two structs can be read side by side. `into_raw_parts` and
-    // `from_raw_parts` list every field of both, so the compiler catches a
-    // field that only one struct has, but not a change in order.
-    /// The map keeps its values in this `HashMap`. It holds each value in a
-    /// slot under the index of the value's key, and the slot holds the
-    /// generation of that key.
+    /// The map keeps its values in this `HashMap`.
     pub slots: HashMap<<MapIdx<C> as KeyPiece>::NonMax, SparseSecondaryMapSlot<T, C>, S>,
 }
 
 impl<T, C: SparseSecondaryMapConfig<T>, S> SparseSecondaryMap<T, C, S> {
     /// Takes the map apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again,
-    /// and [`SparseSecondaryMapRawParts`] lists the rules they follow.
     #[inline]
     pub fn into_raw_parts(self) -> SparseSecondaryMapRawParts<T, C, S> {
         let Self { slots } = self;
@@ -1146,8 +1132,6 @@ impl<T, C: SparseSecondaryMapConfig<T>, S> SparseSecondaryMap<T, C, S> {
     /// # Safety
     ///
     /// `parts` must follow every rule listed on [`SparseSecondaryMapRawParts`].
-    /// The map's methods rely on those rules, and parts that break one can
-    /// make them cause undefined behavior.
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: SparseSecondaryMapRawParts<T, C, S>) -> Self {

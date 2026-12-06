@@ -94,8 +94,7 @@ impl GenMapConfig<u32> for OnlyU32 {
 #[test]
 fn a_config_can_work_with_a_single_value_type() {
     // The config only implements `GenMapConfig<u32>`, so the compiler infers
-    // that the values are `u32`. If it did not, the `7` would be an `i32`, and
-    // this test would not compile, because the config has no impl for `i32`.
+    // that the values are `u32`.
     let mut map = GenMap::<_, OnlyU32>::new_with_config();
     let key = map.insert(7);
     assert_eq!(map[key], 7);

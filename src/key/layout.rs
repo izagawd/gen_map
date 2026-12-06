@@ -9,10 +9,8 @@ use core::fmt;
 /// generation of type `Gen`.
 ///
 /// `Idx` and `Gen` can each be [`u1`](crate::u1), any unsigned integer from
-/// `u8` to `u128`, or `usize`. Both default to `u32`. A `u1` index takes no
-/// space in a key, because zero is the only `u1` that is not the largest
-/// value. A `u1` generation takes no space either, because one is the only odd
-/// `u1`.
+/// `u8` to `u128`, or `usize`. Both default to `u32`. A `u1` index or a `u1`
+/// generation is zero sized.
 ///
 /// Keys of this type are ordered by index, then by generation.
 ///
@@ -31,9 +29,8 @@ pub struct SplitKey<Idx: KeyPiece = u32, Gen: KeyPiece = u32> {
     /// `idx` is declared before `generation`, so the derived `Ord` orders
     /// keys by index and then by generation.
     idx: Idx::NonMax,
-    /// An odd generation is never zero, and an [`Odd`] stores it as
-    /// `Gen::NonZero`. Unless `Gen` is `u1`, that `NonZero` gives
-    /// `Option<SplitKey>` the size of `SplitKey`.
+    /// Unless `Gen` is `u1`, storing the generation as an [`Odd`] makes
+    /// `Option<SplitKey>` the same size as `SplitKey`.
     generation: Odd<Gen>,
 }
 
@@ -108,9 +105,7 @@ impl<Idx: KeyPiece, Gen: KeyPiece> fmt::Debug for SplitKey<Idx, Gen> {
 /// `(1 << (R::BITS - GEN_BITS)) - 1`, except when the index bits fill the
 /// whole index type, as in `PackedKey<u32, 16>`. That value is then the
 /// largest value of the index type, which no key can hold, so the largest
-/// index is one less. When a value is removed from a slot that has the largest
-/// generation, the slot retires or its generation wraps back to zero, as the
-/// `WRAP_ON_OVERFLOW` of the map's config decides.
+/// index is one less.
 ///
 /// Keys of this type are ordered by index, then by generation.
 ///
@@ -243,8 +238,7 @@ pub(crate) use packed_table;
 /// Fails to compile when `GEN_BITS` is zero or not less than the bits of
 /// `R`, or when the index or generation type has fewer bits than its field.
 /// Every `PackedKey` in the table passes, so the check only guards the unsafe
-/// code below against a wrong line in the table. The `const` block is
-/// evaluated for each set of types it is used with.
+/// code below against a wrong line in the table.
 #[inline(always)]
 fn check_packed<Idx: KeyPiece, Gen: KeyPiece, R: KeyPiece, const GEN_BITS: u32>() {
     const {

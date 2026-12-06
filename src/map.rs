@@ -104,29 +104,22 @@ type Slots<T, C> = <C as GenMapConfig<T>>::Storage;
 type LenCount<T, C> = <<C as GenMapConfig<T>>::Len as Len>::Count<Idx<C>>;
 
 /// The largest index a slot can have, which is the largest index a key of `C`
-/// can hold. It is below the largest value of the index type, which is
-/// [`no_slot`]. So the number of slots, and so the number of values, is at most
-/// the largest value of the index type. A `GenMap` that keeps a count of its
-/// values keeps it in that type, and a `DenseGenMap` stores the position of
-/// each value in the `NonMax` form of that type.
+/// can hold.
 #[inline]
 pub(crate) fn max_slot_idx<C: MapConfig>() -> Idx<C> {
     Idx::<C>::from_non_max(<MapKey<C> as Key>::max_idx())
 }
 
 /// The largest value of the index type, which no slot ever has as its index.
-/// The free list ends with it, `next_free` holds it while no slot is free,
-/// and a retired slot keeps it as its link.
 #[inline]
 pub(crate) fn no_slot<C: MapConfig>() -> Idx<C> {
     Idx::<C>::MAX
 }
 
-/// Adds one to a map's `len` when the map adds a value. No slot has the largest
-/// value of the index type as its index, so a map has at most as many slots as
-/// that largest value. Every value has a slot of its own, and the new value
-/// already has one of them, so `len` is below that largest value beforehand and
-/// the add cannot overflow. It does nothing if the map keeps no count.
+/// Adds one to a map's `len` when the map adds a value. Every value has a slot
+/// of its own, and no slot has the largest value of the index type as its
+/// index, so the add cannot overflow. It does nothing if the map keeps no
+/// count.
 #[inline]
 pub(crate) fn increment_len<I: KeyPiece, L: Counter<I>>(len: &mut L) {
     len.update(|len| {
@@ -205,14 +198,9 @@ pub(crate) fn detached_generation<C: MapConfig>(generation: Odd<Gen<C>>) -> Even
 }
 
 /// Returns the slot at the index of `key` if the slot is detached under `key`,
-/// or `None` if it is not.
-///
-/// When a map detaches a slot under a key, it sets the slot's generation to
-/// what [`detached_generation`] returns for the key's generation, and the
-/// slot's `U` to the slot's own index. A slot on the free list has another
-/// slot's index or [`no_slot`] in its `U`, and a retired slot has `no_slot`.
-/// So a slot is detached under a key only if it has that generation and its
-/// own index in its `U`.
+/// or `None` if it is not. A slot is detached under a key while it has the
+/// generation that [`detached_generation`] returns for the key's generation
+/// and it stores its own index in place of a value.
 #[inline]
 pub(crate) fn detached_slot<V, C: MapConfig>(
     slots: &mut [MapSlot<V, C>],
@@ -247,9 +235,7 @@ pub(crate) fn freed_parts<C: MapConfig>(
 }
 
 /// The error the storage of a `GenMap<T, C>` gives when it cannot make room
-/// for another slot. It is [`ReserveError`](crate::ReserveError) for a
-/// [`SingleVec`](crate::SingleVec), `TryReserveError` for a `Vec`,
-/// `CapacityError` for an `ArrayVec` and `SmallVecError` for a `SmallVec`.
+/// for another slot.
 pub type StorageError<T, C> = <<C as GenMapConfig<T>>::Storage as SliceStorage>::Error;
 
 /// The slot the next key points at, worked out before anything is written.
@@ -346,10 +332,7 @@ pub struct GenMap<
     /// The index of the first slot on the free list, or `no_slot` if no slot
     /// is free.
     next_free: Idx<C>,
-    /// The number of values, or `()` if the config keeps no count. No slot
-    /// has the largest value of the index type as its index, so there are at
-    /// most as many slots as that largest value, and the count of values
-    /// always fits in the index type.
+    /// The number of values, or `()` if the config keeps no count.
     len: LenCount<T, C>,
 }
 
@@ -379,7 +362,6 @@ impl<T> GenMap<T> {
     }
 }
 
-/// A map has this method only when its storage implements [`WithCapacity`].
 impl<T, C: GenMapConfig<T>> GenMap<T, C>
 where
     Slots<T, C>: WithCapacity,
@@ -392,8 +374,6 @@ where
     }
 }
 
-/// These methods need a storage that can grow on request, so a map whose
-/// storage has a fixed capacity does not have them.
 impl<T, C: GenMapConfig<T>> GenMap<T, C>
 where
     Slots<T, C>: ReserveStorage,
@@ -424,7 +404,6 @@ where
     }
 }
 
-/// A map has these methods only when its config picks [`KeepLen`].
 impl<T, C: GenMapConfig<T, Len = KeepLen>> GenMap<T, C> {
     /// The number of values in the map.
     #[inline]
@@ -454,7 +433,6 @@ impl<T, C: GenMapConfig<T, Len = KeepLen>> GenMap<T, C> {
     }
 }
 
-/// A map has this method only when its storage implements [`Empty`].
 impl<T, C: GenMapConfig<T>> GenMap<T, C>
 where
     Slots<T, C>: Empty,
@@ -673,10 +651,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Safety
     ///
     /// There must be a slot at `idx` and it must hold a value, meaning
-    /// [`key_at`](Self::key_at) returns `Some` for it. A slot that holds no
-    /// value has an even generation, and a key's generation is an
-    /// [`Odd`](crate::Odd), so building a key from that generation is
-    /// undefined behavior.
+    /// [`key_at`](Self::key_at) returns `Some` for it.
     #[inline]
     pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> MapKey<C> {
         debug_assert!(self.key_at(idx).is_some());
@@ -690,8 +665,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     }
 
     /// Returns the key and a reference to the value in the slot at `idx`, or
-    /// `None` if there is no slot at `idx` or the slot holds no value. A slot
-    /// holds no value while it is vacant, detached or retired.
+    /// `None` if there is no slot at `idx` or the slot holds no value.
     #[inline]
     pub fn get_at(&self, idx: MapIdx<C>) -> Option<(MapKey<C>, &T)> {
         match self.slots.as_slice().get(idx.into_usize()?)?.as_parity() {
@@ -729,9 +703,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// # Safety
     ///
     /// There must be a slot at `idx` and it must hold a value, meaning
-    /// [`key_at`](Self::key_at) returns `Some` for it. Otherwise the slot is
-    /// read as if it held a value and the key gets built using an even
-    /// generation, both of which are undefined behavior.
+    /// [`key_at`](Self::key_at) returns `Some` for it.
     #[inline]
     pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (MapKey<C>, &T) {
         debug_assert!(self.key_at(idx).is_some());
@@ -771,8 +743,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// slot at `idx`.
     ///
     /// Every slot has a generation, whether it holds a value or not, so this
-    /// works for vacant, detached and retired slots too. The generation is
-    /// odd while the slot holds a value and even otherwise.
+    /// works for vacant, detached and retired slots too.
     #[inline]
     pub fn generation_at(&self, idx: MapIdx<C>) -> Option<MapGen<C>> {
         Some(self.slots.as_slice().get(idx.into_usize()?)?.generation())
@@ -801,9 +772,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     }
 
     /// Returns the key and a mutable reference to the value in the slot at
-    /// each index, all at once. This is [`get_disjoint_mut`] for indices
-    /// instead of keys, and like [`get_at`](Self::get_at) it hands each key
-    /// back with its value.
+    /// each index, all at once.
     ///
     /// Every index gets the same checks as [`get_at_mut`](Self::get_at_mut),
     /// and every pair of indices is checked to be different, so the
@@ -815,8 +784,6 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// of the indices or the slot holds no value, and
     /// [`GetDisjointMutAtError::OverlappingIndices`] if two indices are the
     /// same. The error does not borrow the map.
-    ///
-    /// [`get_disjoint_mut`]: Self::get_disjoint_mut
     ///
     /// # Examples
     ///
@@ -930,9 +897,6 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// The map must have a value for every key, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for each of them,
     /// and no two keys may point at the same slot.
-    /// Otherwise a slot is read as if it held a value, or two of the
-    /// references point at the same value, either of which is undefined
-    /// behavior.
     #[inline]
     pub unsafe fn get_disjoint_mut_unchecked<const N: usize>(
         &mut self,
@@ -1019,9 +983,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     ///
     /// # Panics
     ///
-    /// Panics if the map is full, meaning none of the slots are free and
-    /// either its keys have no index left for a new slot or the storage
-    /// cannot make room for one. Use
+    /// Panics if the map is full, as [`insert`](Self::insert) does. Use
     /// [`try_insert_with_key`](Self::try_insert_with_key) or
     /// [`vacant_entry`](Self::vacant_entry) to get an error instead.
     pub fn insert_with_key<F>(&mut self, f: F) -> MapKey<C>
@@ -1079,18 +1041,15 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
         Ok(unsafe { self.fill(target, value) })
     }
 
-    /// Hands out the slot the next insert would use, without writing to it.
-    /// [`VacantEntry::key`] is the key the value will get, and
-    /// [`VacantEntry::insert`] puts the value in the slot. Dropping the entry
-    /// inserts nothing.
+    /// Returns a [`VacantEntry`] for the slot the next insert would use,
+    /// without writing to the slot.
     ///
     /// # Errors
     ///
     /// Returns [`FullError::IndexExhausted`] if none of the slots are free
     /// and the map's keys have no index left for a new one, and
     /// [`FullError::StorageFull`] if none of them are free and the storage
-    /// cannot make room for another one. When a `SingleVec` or a `Vec` cannot
-    /// allocate, this returns `StorageFull` instead of panicking.
+    /// cannot make room for another one.
     #[inline]
     pub fn vacant_entry(&mut self) -> Result<VacantEntry<'_, T, C>, FullError<StorageError<T, C>>> {
         let target = self.next_target()?;
@@ -1101,9 +1060,6 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// When a slot has to be pushed, this makes sure there is room for it, so
     /// that the push in [`fill`](Self::fill) or
     /// [`try_reserve_key`](Self::try_reserve_key) cannot fail.
-    ///
-    /// When the keys have no index left for a new slot and the storage is
-    /// also full, the error is `IndexExhausted`.
     #[inline]
     fn next_target(&mut self) -> Result<Target<C>, FullError<StorageError<T, C>>> {
         let (idx, generation, from_free_list) = if self.next_free != no_slot::<C>() {
@@ -1230,9 +1186,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
             .get_mut(key.plain_idx().into_usize()?)?;
         slot.get_odd(key.generation())?;
         decrement_len(&mut self.len);
-        // A retired slot has generation zero and `no_slot` as its link. This
-        // method does not put the slot on the free list, so no insert can use
-        // it again.
+        // A retired slot has generation zero and `no_slot` as its link.
         // SAFETY: the slot's generation matched the key's, which is odd.
         Some(unsafe { slot.replace_odd_unchecked(Even::ZERO, no_slot::<C>()) })
     }
@@ -1270,16 +1224,6 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// a count. The slot is not on the free list in the meantime, so no insert
     /// uses it.
     ///
-    /// While the slot is detached, its generation is one more than the key's
-    /// generation, or zero if the key's generation is the largest value of the
-    /// generation type. That generation is even, so no key matches it, and
-    /// `attach` gives the slot the key's generation back.
-    ///
-    /// [`clear`](Self::clear) and [`retain`](Self::retain) leave a detached
-    /// slot as it is, since it holds no value. [`reset`](Self::reset) removes
-    /// every slot, detached ones included, so `attach` fails for a key that
-    /// was detached before the reset.
-    ///
     /// # Examples
     ///
     /// ```
@@ -1306,7 +1250,6 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
         slot.get_odd(key.generation())?;
         decrement_len(&mut self.len);
         let detached = detached_generation::<C>(key.generation());
-        // A detached slot stores its own index, which `detached_slot` checks.
         // SAFETY: the slot's generation matched the key's, which is odd.
         Some(unsafe { slot.replace_odd_unchecked(detached, key.plain_idx()) })
     }
@@ -1449,7 +1392,8 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     }
 
     /// Removes every value. The slots stay, and old keys stop matching just
-    /// as they do after [`remove`](Self::remove).
+    /// as they do after [`remove`](Self::remove). A detached slot stays
+    /// detached.
     pub fn clear(&mut self) {
         for position in 0..self.slots.len() {
             // SAFETY: `position` is below the slot count, which `take` does
@@ -1866,9 +1810,7 @@ impl<T, C: GenMapConfig<T, Len = KeepLen>> ExactSizeIterator for ValuesMut<'_, T
 impl<T, C: GenMapConfig<T>> FusedIterator for ValuesMut<'_, T, C> {}
 
 /// Owning iterator over `(key, value)` pairs. It is created by consuming a map
-/// with `into_iter`, which a map only has when its storage implements
-/// `IntoIterator`. It implements `DoubleEndedIterator` only when the storage's
-/// iterator implements both `DoubleEndedIterator` and `ExactSizeIterator`.
+/// with `into_iter`.
 pub struct IntoIter<T, C: GenMapConfig<T>>
 where
     Slots<T, C>: IntoIterator<Item = MapSlot<T, C>>,
@@ -2080,9 +2022,7 @@ pub struct GenMapRawParts<
     #[cfg(not(feature = "alloc"))] C: GenMapConfig<T>,
 > {
     // These fields are in the same order as the fields of `GenMap`, so the two
-    // structs can be read side by side. `into_raw_parts` and `from_raw_parts`
-    // list every field of both, so the compiler catches a field that only one
-    // struct has, but not a change in order.
+    // structs can be read side by side.
     /// The map keeps its slots in this storage, which the map's config picks.
     /// A slot's index is its position in the storage.
     pub slots: <C as GenMapConfig<T>>::Storage,
@@ -2096,8 +2036,6 @@ pub struct GenMapRawParts<
 
 impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// Takes the map apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again,
-    /// and [`GenMapRawParts`] lists the rules they follow.
     ///
     /// # Examples
     ///
@@ -2143,9 +2081,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     ///
     /// # Safety
     ///
-    /// `parts` must follow every rule listed on [`GenMapRawParts`]. The map's
-    /// methods rely on those rules, and parts that break one can make them
-    /// cause undefined behavior.
+    /// `parts` must follow every rule listed on [`GenMapRawParts`].
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: GenMapRawParts<T, C>) -> Self {

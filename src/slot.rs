@@ -8,8 +8,7 @@ use core::ops::{Deref, DerefMut};
 /// generation is even. This struct is created to be used on the maps,
 /// to enable things like default implementations in case a storage needs the slot to have it.
 ///
-/// A `Slot` dereferences to its `ParityUnion`, so the methods of the
-/// `ParityUnion` that take `&self` or `&mut self` can be called on the `Slot`.
+/// A `Slot` dereferences to its `ParityUnion`.
 ///
 /// `Slot` implements `Default` when its `U` is `()` or a
 /// [`KeyPiece`](crate::KeyPiece), and the default slot holds no value.
@@ -28,8 +27,6 @@ use core::ops::{Deref, DerefMut};
 /// slot = Slot::default();
 /// assert!(slot.is_even());
 /// ```
-// `repr(transparent)` gives a `Slot` the layout of its `ParityUnion`, so a
-// `Slot` takes no more space than the `ParityUnion` it wraps.
 #[derive(Clone, Debug)]
 #[repr(transparent)]
 pub struct Slot<G: KeyPiece, T, U>(

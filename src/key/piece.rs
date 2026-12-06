@@ -5,11 +5,7 @@ use core::num::NonZero;
 use core::panic::{RefUnwindSafe, UnwindSafe};
 
 // Every method of a `KeyPiece` must behave exactly like it does for an
-// unsigned integer with `BITS` bits. In particular, `into_non_zero` returns
-// `Some` for every value except `ZERO`, and `into_non_max` returns `Some` for
-// every value except `MAX`. `NON_MAX_ZERO` is `ZERO` in its `NonMax` form.
-// `from_usize`, `into_usize` and `from_u128` return `None` for a value that
-// does not fit in the target type. Converting a value to its `NonZero` or
+// unsigned integer with `BITS` bits. Converting a value to its `NonZero` or
 // `NonMax` form, or to a type that can hold it, and back gives the same value.
 // The largest value is odd.
 
