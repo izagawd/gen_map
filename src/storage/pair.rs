@@ -68,12 +68,10 @@ use core::mem::DropGuard;
 ///   a clone of each pair of the source in the same way. The dense maps clone
 ///   their pair storages with these methods.
 pub unsafe trait PairStorage {
-    /// The type of the items in the first slice. A dense map keeps its keys
-    /// in this slice.
+    /// The type of the items in the first slice.
     type First;
 
-    /// The type of the items in the second slice. A dense map keeps its
-    /// values in this slice.
+    /// The type of the items in the second slice.
     type Second;
 
     /// Why the storage could not make room for another pair.

@@ -74,9 +74,7 @@ pub trait MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
-/// of the keys the map hands out. The [`MapConfig`] example shows a config
-/// that implements this trait.
+/// The [`MapConfig`] example shows a config that implements this trait.
 ///
 /// # Examples
 ///
@@ -132,9 +130,6 @@ pub trait GenMapConfig<T>: MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
-/// of the keys the map works with.
-///
 /// # Examples
 ///
 /// A map with the config below keeps each value until it is removed, even
@@ -182,10 +177,9 @@ pub trait SecondaryMapConfig<T>: MapConfig {
     type Len: Len;
 
     /// The collection the map keeps its slots in. The slot type is
-    /// [`SecondaryMapSlot<T, Self>`](crate::SecondaryMapSlot). The map keeps a
-    /// slot at every index up to the highest index that an insert has used.
-    /// The built-in storages are [`SingleVec`](crate::SingleVec), `Vec`,
-    /// `ArrayVec` and `SmallVec`.
+    /// [`SecondaryMapSlot<T, Self>`](crate::SecondaryMapSlot). The built-in
+    /// storages are [`SingleVec`](crate::SingleVec), `Vec`, `ArrayVec` and
+    /// `SmallVec`.
     type Storage: SliceStorage<Item = SecondaryMapSlot<T, Self>>;
 }
 
@@ -197,9 +191,6 @@ pub trait SecondaryMapConfig<T>: MapConfig {
 /// let a map hold values of any type, or put bounds on `T` to restrict the
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
-///
-/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
-/// of the keys the map hands out.
 ///
 /// # Examples
 ///
@@ -294,9 +285,6 @@ pub trait DenseGenMapConfig<T>: MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
-/// of the keys the map works with.
-///
 /// # Examples
 ///
 /// ```
@@ -339,9 +327,8 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
     type ReplaceStrategy: ReplaceStrategy<Self::Key>;
 
     /// The collection the map keeps its slots in. The slot type is
-    /// [`DenseSecondaryMapSlot<Self>`](crate::DenseSecondaryMapSlot). The map
-    /// keeps a slot at every index up to the highest index that an insert has
-    /// used. The built-in storages are [`SingleVec`](crate::SingleVec), `Vec`,
+    /// [`DenseSecondaryMapSlot<Self>`](crate::DenseSecondaryMapSlot). The
+    /// built-in storages are [`SingleVec`](crate::SingleVec), `Vec`,
     /// `ArrayVec` and `SmallVec`.
     type SlotStorage: SliceStorage<Item = DenseSecondaryMapSlot<Self>>;
 
@@ -405,9 +392,8 @@ pub trait DenseSecondaryMapConfig<T>: MapConfig {
 /// types of the values a map can hold, or even implement it for only a few specific
 /// `T`s if desired.
 ///
-/// [`MapConfig`] is a supertrait, and its [`Key`](MapConfig::Key) is the type
-/// of the keys the map works with. The map keeps its values in a `HashMap`,
-/// so the config does not pick a storage.
+/// The map keeps its values in a `HashMap`, so the config does not pick a
+/// storage.
 ///
 /// # Examples
 ///

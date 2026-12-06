@@ -995,8 +995,7 @@ pub struct PairVecRawParts<A, B, L: KeyPiece = usize, Alloc: Allocator = Global>
     pub second: NonNull<B>,
     /// `capacity` is how many items each slice has room for.
     pub capacity: L,
-    /// `len` is the number of pairs. The first `len` items of each slice are
-    /// initialized.
+    /// `len` is the number of pairs.
     pub len: L,
     /// `allocator` is the allocator of the vec. It allocates and frees the
     /// buffer.
@@ -1004,10 +1003,8 @@ pub struct PairVecRawParts<A, B, L: KeyPiece = usize, Alloc: Allocator = Global>
 }
 
 impl<A, B, L: KeyPiece, Alloc: Allocator> PairVec<A, B, L, Alloc> {
-    /// Takes the vec apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a vec from them again,
-    /// and [`PairVecRawParts`] lists the rules they follow. Nothing drops the
-    /// items or frees the buffer until a vec is built from the parts again.
+    /// Takes the vec apart into its fields. Nothing drops the items or frees
+    /// the buffer until a vec is built from the parts again.
     ///
     /// # Examples
     ///

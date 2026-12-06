@@ -40,16 +40,11 @@ pub(crate) type StoredPosition<C> = <MapIdx<C> as KeyPiece>::NonMax;
 /// slot holds a value, its generation is odd and it stores the position of that
 /// value in the pair storage, in the [`NonMax`](KeyPiece::NonMax) form of the
 /// index type. While it holds no value, its generation is even and it stores an
-/// index instead. A free slot stores the index of the next free slot, or the
-/// largest value of the index type if it is the last free slot. A detached
-/// slot stores its own index, which is how [`DenseGenMap::attach`] tells a
-/// detached slot apart from a free or retired one. When the map retires a slot,
-/// it stores the largest value of the index type there, so the slot never
-/// looks detached.
+/// index instead. A free, detached or retired slot stores the same index that
+/// a [`MapSlot`](crate::MapSlot) of that kind stores.
 ///
-/// `DenseMapSlot::default()` returns a slot that holds no value. Its
-/// generation is zero and it stores the largest value of the index type, so it
-/// is the same as a retired slot.
+/// `DenseMapSlot::default()` returns a slot that holds no value and is the same
+/// as a retired slot.
 pub type DenseMapSlot<C> = Slot<MapGen<C>, <MapIdx<C> as KeyPiece>::NonMax, MapIdx<C>>;
 
 /// The error a `DenseGenMap<T, C>` gives when one of its storages cannot make
@@ -245,8 +240,6 @@ impl<T> DenseGenMap<T> {
     }
 }
 
-/// A map has this method only when its slot storage and its pair storage
-/// implement [`WithCapacity`].
 impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C>
 where
     <C as DenseGenMapConfig<T>>::SlotStorage: WithCapacity,
@@ -265,8 +258,6 @@ where
     }
 }
 
-/// These methods need slot and pair storages that can grow on request, so a
-/// map whose storages have a fixed capacity does not have them.
 impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C>
 where
     <C as DenseGenMapConfig<T>>::SlotStorage: ReserveStorage,
@@ -305,8 +296,6 @@ where
     }
 }
 
-/// A map has this method only when its slot storage and its pair storage
-/// implement [`Empty`].
 impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C>
 where
     Slots<T, C>: Empty,
@@ -1954,8 +1943,7 @@ pub struct DenseGenMapRawParts<
 
 impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
     /// Takes the map apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again,
-    /// and [`DenseGenMapRawParts`] lists the rules they follow.
+    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again.
     #[inline]
     pub fn into_raw_parts(self) -> DenseGenMapRawParts<T, C> {
         let Self {

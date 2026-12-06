@@ -104,16 +104,13 @@ type Slots<T, C> = <C as GenMapConfig<T>>::Storage;
 type LenCount<T, C> = <<C as GenMapConfig<T>>::Len as Len>::Count<Idx<C>>;
 
 /// The largest index a slot can have, which is the largest index a key of `C`
-/// can hold. It is below the largest value of the index type, which is
-/// [`no_slot`].
+/// can hold.
 #[inline]
 pub(crate) fn max_slot_idx<C: MapConfig>() -> Idx<C> {
     Idx::<C>::from_non_max(<MapKey<C> as Key>::max_idx())
 }
 
 /// The largest value of the index type, which no slot ever has as its index.
-/// The free list ends with it, `next_free` holds it while no slot is free,
-/// and a retired slot keeps it as its link.
 #[inline]
 pub(crate) fn no_slot<C: MapConfig>() -> Idx<C> {
     Idx::<C>::MAX
@@ -365,7 +362,6 @@ impl<T> GenMap<T> {
     }
 }
 
-/// A map has this method only when its storage implements [`WithCapacity`].
 impl<T, C: GenMapConfig<T>> GenMap<T, C>
 where
     Slots<T, C>: WithCapacity,
@@ -378,8 +374,6 @@ where
     }
 }
 
-/// These methods need a storage that can grow on request, so a map whose
-/// storage has a fixed capacity does not have them.
 impl<T, C: GenMapConfig<T>> GenMap<T, C>
 where
     Slots<T, C>: ReserveStorage,
@@ -410,7 +404,6 @@ where
     }
 }
 
-/// A map has these methods only when its config picks [`KeepLen`].
 impl<T, C: GenMapConfig<T, Len = KeepLen>> GenMap<T, C> {
     /// The number of values in the map.
     #[inline]
@@ -440,7 +433,6 @@ impl<T, C: GenMapConfig<T, Len = KeepLen>> GenMap<T, C> {
     }
 }
 
-/// A map has this method only when its storage implements [`Empty`].
 impl<T, C: GenMapConfig<T>> GenMap<T, C>
 where
     Slots<T, C>: Empty,
@@ -752,8 +744,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// slot at `idx`.
     ///
     /// Every slot has a generation, whether it holds a value or not, so this
-    /// works for vacant, detached and retired slots too. The generation is
-    /// odd while the slot holds a value and even otherwise.
+    /// works for vacant, detached and retired slots too.
     #[inline]
     pub fn generation_at(&self, idx: MapIdx<C>) -> Option<MapGen<C>> {
         Some(self.slots.as_slice().get(idx.into_usize()?)?.generation())
@@ -993,9 +984,7 @@ impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     ///
     /// # Panics
     ///
-    /// Panics if the map is full, meaning none of the slots are free and
-    /// either its keys have no index left for a new slot or the storage
-    /// cannot make room for one. Use
+    /// Panics if the map is full, as [`insert`](Self::insert) does. Use
     /// [`try_insert_with_key`](Self::try_insert_with_key) or
     /// [`vacant_entry`](Self::vacant_entry) to get an error instead.
     pub fn insert_with_key<F>(&mut self, f: F) -> MapKey<C>
@@ -2056,8 +2045,6 @@ pub struct GenMapRawParts<
 
 impl<T, C: GenMapConfig<T>> GenMap<T, C> {
     /// Takes the map apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again,
-    /// and [`GenMapRawParts`] lists the rules they follow.
     ///
     /// # Examples
     ///

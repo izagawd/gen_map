@@ -142,8 +142,6 @@ impl<T> DenseSecondaryMap<T> {
     }
 }
 
-/// A map has this method only when its slot storage and its pair storage
-/// implement [`WithCapacity`].
 impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C>
 where
     <C as DenseSecondaryMapConfig<T>>::SlotStorage: WithCapacity,
@@ -161,8 +159,6 @@ where
     }
 }
 
-/// These methods need slot and pair storages that can grow on request, so a
-/// map whose storages have a fixed capacity does not have them.
 impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C>
 where
     <C as DenseSecondaryMapConfig<T>>::SlotStorage: ReserveStorage,
@@ -202,8 +198,6 @@ where
     }
 }
 
-/// A map has this method only when its slot storage and its pair storage
-/// implement [`Empty`].
 impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C>
 where
     Slots<T, C>: Empty,
@@ -1396,8 +1390,6 @@ pub struct DenseSecondaryMapRawParts<
 
 impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// Takes the map apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again,
-    /// and [`DenseSecondaryMapRawParts`] lists the rules they follow.
     #[inline]
     pub fn into_raw_parts(self) -> DenseSecondaryMapRawParts<T, C> {
         let Self { slots, pairs } = self;

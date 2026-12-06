@@ -253,7 +253,6 @@ impl<T> SecondaryMap<T> {
     }
 }
 
-/// A map has these methods only when its config picks [`KeepLen`].
 impl<T, C: SecondaryMapConfig<T, Len = KeepLen>> SecondaryMap<T, C> {
     /// Returns the number of values in the map.
     #[inline]
@@ -283,7 +282,6 @@ impl<T, C: SecondaryMapConfig<T, Len = KeepLen>> SecondaryMap<T, C> {
     }
 }
 
-/// A map has this method only when its storage implements [`Empty`].
 impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C>
 where
     Slots<T, C>: Empty,
@@ -536,9 +534,6 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
 
     /// Returns the generation of the slot at `idx`, or `None` if there is no
     /// slot at `idx`.
-    ///
-    /// A slot that holds a value has the generation of the value's key, which
-    /// is odd. A slot that holds no value has generation zero.
     #[inline]
     pub fn generation_at(&self, idx: MapIdx<C>) -> Option<MapGen<C>> {
         Some(self.slots.as_slice().get(idx.into_usize()?)?.generation())
@@ -916,7 +911,6 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     }
 }
 
-/// A map has this method only when its storage implements [`WithCapacity`].
 impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C>
 where
     Slots<T, C>: WithCapacity,
@@ -932,8 +926,6 @@ where
     }
 }
 
-/// These methods need a storage that can grow on request, so a map whose
-/// storage has a fixed capacity does not have them.
 impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C>
 where
     Slots<T, C>: ReserveStorage,
@@ -1485,8 +1477,6 @@ pub struct SecondaryMapRawParts<
 
 impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// Takes the map apart into its fields.
-    /// [`from_raw_parts`](Self::from_raw_parts) builds a map from them again,
-    /// and [`SecondaryMapRawParts`] lists the rules they follow.
     #[inline]
     pub fn into_raw_parts(self) -> SecondaryMapRawParts<T, C> {
         let Self { slots, len } = self;

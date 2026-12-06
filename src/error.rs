@@ -164,9 +164,7 @@ impl<T, S: fmt::Display> fmt::Display for SecondaryInsertError<T, S> {
 /// This error says why
 /// [`GenMap::try_insert_with_key`](crate::GenMap::try_insert_with_key) or
 /// [`DenseGenMap::try_insert_with_key`](crate::DenseGenMap::try_insert_with_key)
-/// could not insert. The map can be full before the closure runs, or the
-/// closure can refuse to make a value, and the variant says which of the two
-/// happened. `E` is the closure's error, and `S` is the map's
+/// could not insert. `E` is the closure's error, and `S` is the map's
 /// [`StorageError`](crate::StorageError), or the
 /// [`DenseStorageError`](crate::DenseStorageError) of a `DenseGenMap`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
