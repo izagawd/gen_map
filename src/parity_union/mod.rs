@@ -41,9 +41,6 @@ pub enum Parity<G: KeyPiece, T, U> {
 /// parity_union.replace(Parity::Odd(one, 10));
 /// assert_eq!(parity_union.get_odd(one), Some(&10));
 /// ```
-// `repr(transparent)` gives a `ParityUnion` the layout of
-// `G::ParityUnionRepr<T, U>`, so a `ParityUnion` takes no more space than its
-// representation.
 #[repr(transparent)]
 pub struct ParityUnion<G: KeyPiece, T, U> {
     repr: G::ParityUnionRepr<T, U>,

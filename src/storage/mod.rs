@@ -22,24 +22,10 @@ use core::fmt;
 /// and a [`SplitPair`](crate::SplitPair) keeps the keys and values of a dense
 /// map in two of them.
 ///
-/// A storage whose capacity can grow past what it was created with also
-/// implements the [`ReserveStorage`] marker. A storage that can be created
-/// with no items and no arguments implements [`Empty`]. A storage that can be
-/// created with room for a number of items chosen at runtime implements
-/// [`WithCapacity`]. A storage that implements `IntoIterator` gives a map an
-/// owning `into_iter`, and a map implements `Clone` when its storages do.
-///
 /// # Safety
 ///
-/// A `GenMap` reads slots without bounds checks at positions it has already
-/// checked against [`len`](Self::len), and it keeps a free list of positions
-/// whose slots it expects to find unchanged when it reuses them. A
-/// `SecondaryMap` builds each value's key from the position of its slot without
-/// checking that the position fits in the key. A `DenseGenMap` uses its slot
-/// storage the way a `GenMap` does, and a `DenseSecondaryMap` uses its slot
-/// storage the way a `SecondaryMap` does. A [`SplitPair`](crate::SplitPair)
-/// relies on its two storages to keep each key at the same position as its
-/// value. So a storage must behave like a `Vec` in the ways listed below.
+/// The unsafe code of the maps and of [`SplitPair`](crate::SplitPair) relies
+/// on a storage to behave like a `Vec` in the ways listed below.
 ///
 /// - [`as_slice`](Self::as_slice) and [`as_mut_slice`](Self::as_mut_slice)
 ///   must return exactly the items pushed with
@@ -151,26 +137,16 @@ pub unsafe trait SliceStorage {
 pub trait ReserveStorage: SliceStorage {}
 
 /// A storage implements `Empty` when it can be created with no items and no
-/// arguments. A storage that needs an argument to be created, such as an
-/// allocator, does not implement it. A map has `new_with_config` and
-/// implements `Default` only when its storages implement this trait. To create
-/// a map whose storages do not implement it, use `with_storage` or
-/// `with_storages`.
-///
-/// The rules of [`SliceStorage`] and [`PairStorage`](crate::PairStorage)
-/// require `empty` to return a storage with no items.
+/// arguments. A map has `new_with_config` and implements `Default` only when
+/// its storages implement this trait.
 pub trait Empty {
     /// Creates a storage with no items.
     fn empty() -> Self;
 }
 
 /// A storage implements `WithCapacity` when it can be created with room for a
-/// number of items chosen at runtime. A storage whose type sets its capacity,
-/// such as an `ArrayVec`, does not implement it. A map has
-/// `with_capacity_and_config` only when its storages implement this trait.
-///
-/// The rules of [`SliceStorage`] and [`PairStorage`](crate::PairStorage)
-/// require `with_capacity` to return a storage with no items.
+/// number of items chosen at runtime. A map has `with_capacity_and_config`
+/// only when its storages implement this trait.
 pub trait WithCapacity {
     /// Creates a storage with no items and room for at least `capacity` of
     /// them. A pair storage gets room for at least `capacity` pairs.

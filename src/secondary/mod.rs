@@ -137,9 +137,7 @@ type Strategy<T, C> = <C as SecondaryMapConfig<T>>::ReplaceStrategy;
 type LenCount<T, C> = <<C as SecondaryMapConfig<T>>::Len as Len>::Count<MapIdx<C>>;
 
 /// The error the storage of a `SecondaryMap<T, C>` gives when it cannot make
-/// room for a slot. It is [`ReserveError`](crate::ReserveError) for a
-/// [`SingleVec`](crate::SingleVec), `TryReserveError` for a `Vec`,
-/// `CapacityError` for an `ArrayVec` and `SmallVecError` for a `SmallVec`.
+/// room for a slot.
 pub type SecondaryStorageError<T, C> = <Slots<T, C> as SliceStorage>::Error;
 
 /// What [`SecondaryMap::try_insert`] returns.
@@ -222,10 +220,7 @@ pub struct SecondaryMap<
     // the key type together. The map builds keys from its slots without
     // checks because of this.
     slots: Slots<T, C>,
-    // `len` is the number of values, or `()` if the config keeps no count. No
-    // slot has the largest value of the index type as its index, so there are
-    // at most as many slots as that largest value, and the count of values
-    // always fits in the index type.
+    // `len` is the number of values, or `()` if the config keeps no count.
     len: LenCount<T, C>,
 }
 
@@ -457,10 +452,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// # Safety
     ///
     /// There must be a slot at `idx` and it must hold a value, meaning
-    /// [`key_at`](Self::key_at) returns `Some` for it. A slot that holds no
-    /// value has generation zero, and a key's generation is an
-    /// [`Odd`](crate::Odd), so building a key from that generation is
-    /// undefined behavior.
+    /// [`key_at`](Self::key_at) returns `Some` for it.
     #[inline]
     pub unsafe fn key_at_unchecked(&self, idx: MapIdx<C>) -> MapKey<C> {
         debug_assert!(self.key_at(idx).is_some());
@@ -506,9 +498,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// # Safety
     ///
     /// There must be a slot at `idx` and it must hold a value, meaning
-    /// [`key_at`](Self::key_at) returns `Some` for it. Otherwise the slot is
-    /// read as if it held a value and the key gets built using generation
-    /// zero, both of which are undefined behavior.
+    /// [`key_at`](Self::key_at) returns `Some` for it.
     #[inline]
     pub unsafe fn get_at_unchecked(&self, idx: MapIdx<C>) -> (MapKey<C>, &T) {
         debug_assert!(self.key_at(idx).is_some());
@@ -577,9 +567,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     }
 
     /// Returns the key and a mutable reference to the value in the slot at
-    /// each index, all at once. This is [`get_disjoint_mut`] for indices
-    /// instead of keys, and like [`get_at`](Self::get_at) it hands each key
-    /// back with its value.
+    /// each index, all at once.
     ///
     /// Every index gets the same checks as [`get_at_mut`](Self::get_at_mut),
     /// and every pair of indices is checked to be different, so the
@@ -591,8 +579,6 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     /// of the indices or the slot holds no value, and
     /// [`GetDisjointMutAtError::OverlappingIndices`] if two indices are the
     /// same. The error does not borrow the map.
-    ///
-    /// [`get_disjoint_mut`]: Self::get_disjoint_mut
     ///
     /// # Examples
     ///
@@ -713,9 +699,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     ///
     /// The map must have a value for every key, meaning
     /// [`contains_key`](Self::contains_key) returns `true` for each of them,
-    /// and no two keys may point at the same slot. Otherwise a slot is read
-    /// as if it held a value, or two of the references point at the same
-    /// value, either of which is undefined behavior.
+    /// and no two keys may point at the same slot.
     #[inline]
     pub unsafe fn get_disjoint_mut_unchecked<const N: usize>(
         &mut self,
@@ -1490,9 +1474,7 @@ pub struct SecondaryMapRawParts<
     #[cfg(not(feature = "alloc"))] C: SecondaryMapConfig<T>,
 > {
     // These fields are in the same order as the fields of `SecondaryMap`, so
-    // the two structs can be read side by side. `into_raw_parts` and
-    // `from_raw_parts` list every field of both, so the compiler catches a
-    // field that only one struct has, but not a change in order.
+    // the two structs can be read side by side.
     /// The map keeps its slots in this storage, which the map's config picks.
     /// A slot's index is its position in the storage.
     pub slots: <C as SecondaryMapConfig<T>>::Storage,
@@ -1516,9 +1498,7 @@ impl<T, C: SecondaryMapConfig<T>> SecondaryMap<T, C> {
     ///
     /// # Safety
     ///
-    /// `parts` must follow every rule listed on [`SecondaryMapRawParts`]. The
-    /// map's methods rely on those rules, and parts that break one can make
-    /// them cause undefined behavior.
+    /// `parts` must follow every rule listed on [`SecondaryMapRawParts`].
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: SecondaryMapRawParts<T, C>) -> Self {

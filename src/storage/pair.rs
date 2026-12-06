@@ -17,20 +17,10 @@ use core::mem::DropGuard;
 /// The built-in pair storages are [`PairVec`](crate::PairVec) and
 /// [`SplitPair`].
 ///
-/// A pair storage whose capacity can grow past what it was created with also
-/// implements the [`ReservePairStorage`] marker. A pair storage that can be
-/// created with no pairs and no arguments implements [`Empty`]. A pair storage
-/// that can be created with room for a number of pairs chosen at runtime
-/// implements [`WithCapacity`]. A pair storage that implements `IntoIterator`
-/// gives a dense map an owning `into_iter`, and a dense map implements `Clone`
-/// when its slot storage and its pair storage do.
-///
 /// # Safety
 ///
-/// A dense map reads its keys and values without bounds checks at the
-/// positions its slots store, and it reads the key at a position to find the
-/// slot of the value at the same position. So a pair storage must behave like
-/// two `Vec`s that always change together, in the ways listed below.
+/// The dense maps' unsafe code relies on a pair storage to behave like two
+/// `Vec`s that always change together, in the ways listed below.
 ///
 /// - [`slices`](Self::slices) and [`slices_mut`](Self::slices_mut) must
 ///   return exactly the pairs pushed with

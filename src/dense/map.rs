@@ -967,10 +967,8 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
         Ok(unsafe { self.fill(target, value) })
     }
 
-    /// Hands out the slot the next insert would use, without writing to it.
-    /// [`DenseVacantEntry::key`] is the key the value will get, and
-    /// [`DenseVacantEntry::insert`] puts the value in the map. Dropping the
-    /// entry inserts nothing.
+    /// Returns a [`DenseVacantEntry`] for the slot the next insert would use,
+    /// without writing to the slot.
     ///
     /// # Errors
     ///
@@ -1940,9 +1938,7 @@ pub struct DenseGenMapRawParts<
     #[cfg(not(feature = "alloc"))] C: DenseGenMapConfig<T>,
 > {
     // These fields are in the same order as the fields of `DenseGenMap`, so
-    // the two structs can be read side by side. `into_raw_parts` and
-    // `from_raw_parts` list every field of both, so the compiler catches a
-    // field that only one struct has, but not a change in order.
+    // the two structs can be read side by side.
     /// The map keeps its slots in this storage, which the map's config picks.
     /// A slot's index is its position in the storage, and a slot that holds a
     /// value stores the position of that value in `pairs`.
@@ -1979,9 +1975,7 @@ impl<T, C: DenseGenMapConfig<T>> DenseGenMap<T, C> {
     ///
     /// # Safety
     ///
-    /// `parts` must follow every rule listed on [`DenseGenMapRawParts`]. The
-    /// map's methods rely on those rules, and parts that break one can make
-    /// them cause undefined behavior.
+    /// `parts` must follow every rule listed on [`DenseGenMapRawParts`].
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: DenseGenMapRawParts<T, C>) -> Self {

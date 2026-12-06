@@ -471,7 +471,7 @@ pub enum ReserveError {
 #[cfg(feature = "alloc")]
 impl ReserveError {
     /// Panics for a capacity overflow, and calls `handle_alloc_error` for a
-    /// failed allocation, which aborts the program by default.
+    /// failed allocation.
     #[cold]
     #[inline(never)]
     pub(crate) fn handle(self) -> ! {

@@ -1383,9 +1383,7 @@ pub struct DenseSecondaryMapRawParts<
     #[cfg(not(feature = "alloc"))] C: DenseSecondaryMapConfig<T>,
 > {
     // These fields are in the same order as the fields of `DenseSecondaryMap`,
-    // so the two structs can be read side by side. `into_raw_parts` and
-    // `from_raw_parts` list every field of both, so the compiler catches a
-    // field that only one struct has, but not a change in order.
+    // so the two structs can be read side by side.
     /// The map keeps its slots in this storage, which the map's config picks.
     /// A slot's index is its position in the storage, and a slot that holds a
     /// value stores the position of that value in `pairs`.
@@ -1412,8 +1410,6 @@ impl<T, C: DenseSecondaryMapConfig<T>> DenseSecondaryMap<T, C> {
     /// # Safety
     ///
     /// `parts` must follow every rule listed on [`DenseSecondaryMapRawParts`].
-    /// The map's methods rely on those rules, and parts that break one can
-    /// make them cause undefined behavior.
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: DenseSecondaryMapRawParts<T, C>) -> Self {

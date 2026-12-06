@@ -27,21 +27,15 @@ use core::slice;
 /// create a `PairVec` with another allocator.
 ///
 /// The slice whose items take more space sits at the start of the buffer,
-/// and the other slice sits at the end. When the buffer grows, the `PairVec`
-/// moves the slice at the end to make room for the slice at the start, so the
-/// items that take less space are the ones that move. When the items of both
-/// slices take the same space, the first slice sits at the start. When the
-/// items of only one slice take no space, that slice sits at the start
-/// instead, where its alignment adds no padding to the buffer.
+/// and the other slice sits at the end. When the items of both slices take
+/// the same space, the first slice sits at the start. When the items of only
+/// one slice take no space, that slice sits at the start instead.
 ///
 /// A `PairVec` needs the `alloc` feature.
 ///
 /// Items that take no space need no room in the buffer. When the items of
 /// both slices take no space, a `PairVec` never allocates, and its capacity
 /// is the most pairs its length type can count.
-///
-/// A `PairVec` drops its items in its own `Drop` implementation, so the
-/// compiler requires everything its items borrow to outlive it.
 ///
 /// # Examples
 ///
@@ -64,12 +58,8 @@ pub struct PairVec<A, B, L: KeyPiece = usize, Alloc: Allocator = Global> {
 
 /// A `Buffer` is the buffer of a [`PairVec`] or a [`PairVecIntoIter`],
 /// together with its capacity, its length and its allocator. Dropping a
-/// `Buffer` frees the memory without dropping any item in it.
-///
-/// [`buffer_layout`] gives the layout of the buffer for its capacity, and the
-/// position in it where the slice at the end starts. [`second_at_start`]
-/// tells which slice sits at the start. When the buffer holds no memory, both
-/// pointers are dangling.
+/// `Buffer` frees the memory without dropping any item in it. When the buffer
+/// holds no memory, both pointers are dangling.
 struct Buffer<A, B, L: KeyPiece, Alloc: Allocator> {
     /// `first` points at the first slice.
     first: NonNull<A>,
@@ -291,7 +281,7 @@ impl<A, B, L: KeyPiece> PairVec<A, B, L> {
     /// Panics if the length type cannot count `capacity` pairs, or if a
     /// buffer with room for `capacity` pairs would take more than
     /// `isize::MAX` bytes. If an allocation fails, `with_capacity` calls
-    /// `handle_alloc_error`, which aborts the program by default.
+    /// `handle_alloc_error`.
     #[inline]
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
@@ -330,7 +320,7 @@ impl<A, B, L: KeyPiece, Alloc: Allocator> PairVec<A, B, L, Alloc> {
     /// Panics if the length type cannot count `capacity` pairs, or if a
     /// buffer with room for `capacity` pairs would take more than
     /// `isize::MAX` bytes. If an allocation fails, `with_capacity_in` calls
-    /// `handle_alloc_error`, which aborts the program by default.
+    /// `handle_alloc_error`.
     #[inline]
     #[must_use]
     pub fn with_capacity_in(capacity: usize, allocator: Alloc) -> Self {
@@ -356,8 +346,7 @@ impl<A, B, L: KeyPiece, Alloc: Allocator> PairVec<A, B, L, Alloc> {
     ///
     /// Panics if the `PairVec` would hold more pairs than its length type can
     /// count, or need a buffer that takes more than `isize::MAX` bytes. If an
-    /// allocation fails, `push` calls `handle_alloc_error`, which aborts the
-    /// program by default.
+    /// allocation fails, `push` calls `handle_alloc_error`.
     #[inline]
     pub fn push(&mut self, first: A, second: B) {
         if let Err(error) = self.make_room(1) {
@@ -761,9 +750,7 @@ unsafe impl<A: Sync, B: Sync, L: KeyPiece, Alloc: Allocator + Sync> Sync
 
 impl<A: Clone, B: Clone, L: KeyPiece, Alloc: Allocator + Clone> Clone for PairVec<A, B, L, Alloc> {
     /// Allocates the buffer of the clone from a clone of the allocator of
-    /// `self`. Each of the two vecs frees its buffer through its own
-    /// allocator, so neither allocator has to be able to free what the other
-    /// one allocated.
+    /// `self`.
     fn clone(&self) -> Self {
         let mut clone = Self::with_capacity_in(self.buffer.len(), self.buffer.allocator.clone());
         // SAFETY: `with_capacity_in` just made `clone` with no pairs and room
@@ -1001,9 +988,7 @@ unsafe impl<A: Sync, B: Sync, L: KeyPiece, Alloc: Allocator + Sync> Sync
 /// ```
 pub struct PairVecRawParts<A, B, L: KeyPiece = usize, Alloc: Allocator = Global> {
     // These fields are in the same order as the fields of the buffer of a
-    // `PairVec`, so the two structs can be read side by side. `into_raw_parts`
-    // and `from_raw_parts` list every field of both, so the compiler catches a
-    // field that only one struct has, but not a change in order.
+    // `PairVec`, so the two structs can be read side by side.
     /// `first` points at the first slice.
     pub first: NonNull<A>,
     /// `second` points at the second slice.
@@ -1072,9 +1057,7 @@ impl<A, B, L: KeyPiece, Alloc: Allocator> PairVec<A, B, L, Alloc> {
     ///
     /// # Safety
     ///
-    /// `parts` must follow every rule listed on [`PairVecRawParts`]. The
-    /// vec's methods rely on those rules, and parts that break one can make
-    /// them cause undefined behavior.
+    /// `parts` must follow every rule listed on [`PairVecRawParts`].
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: PairVecRawParts<A, B, L, Alloc>) -> Self {

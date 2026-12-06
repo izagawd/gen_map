@@ -1120,10 +1120,6 @@ pub struct SparseSecondaryMapRawParts<
     C: SparseSecondaryMapConfig<T> = DefaultMapConfig,
     S = RandomState,
 > {
-    // These fields are in the same order as the fields of `SparseSecondaryMap`,
-    // so the two structs can be read side by side. `into_raw_parts` and
-    // `from_raw_parts` list every field of both, so the compiler catches a
-    // field that only one struct has, but not a change in order.
     /// The map keeps its values in this `HashMap`. It holds each value in a
     /// slot under the index of the value's key, and the slot holds the
     /// generation of that key.
@@ -1146,8 +1142,6 @@ impl<T, C: SparseSecondaryMapConfig<T>, S> SparseSecondaryMap<T, C, S> {
     /// # Safety
     ///
     /// `parts` must follow every rule listed on [`SparseSecondaryMapRawParts`].
-    /// The map's methods rely on those rules, and parts that break one can
-    /// make them cause undefined behavior.
     #[inline]
     #[must_use]
     pub unsafe fn from_raw_parts(parts: SparseSecondaryMapRawParts<T, C, S>) -> Self {
