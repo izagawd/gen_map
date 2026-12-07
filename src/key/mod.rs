@@ -22,9 +22,12 @@ use crate::key::piece::KeyPiece;
 /// [`max_generation`](Self::max_generation). For a key that
 /// [`pack_unchecked`](Self::pack_unchecked) made, [`idx`](Self::idx) and
 /// [`generation`](Self::generation) must return exactly the index and the
-/// generation that `pack_unchecked` was given. `max_idx` and
-/// `max_generation` must return the same value every time, because the maps
-/// pack parts again long after they first checked them against those limits.
+/// generation that `pack_unchecked` was given. `idx` and `generation` must
+/// return the same values every time they are called on the same key, as long as
+/// the key is not mutated.
+/// `max_idx` and `max_generation` must return the same value every time,
+/// because the maps pack parts again long after they first checked them
+/// against those limits.
 ///
 /// None of the methods of this trait may panic. The maps call them partway
 /// through changes that a panic would leave half done, which can lead to
