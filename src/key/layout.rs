@@ -90,9 +90,9 @@ impl<Idx: KeyPiece, Gen: KeyPiece> fmt::Debug for SplitKey<Idx, Gen> {
 /// the bits of `R`. A `PackedKey` that breaks these rules does not implement
 /// [`Key`].
 ///
-/// The index type is the smallest unsigned integer with at least
-/// `R::BITS - GEN_BITS` bits, and the generation type is the smallest one
-/// with at least `GEN_BITS` bits.
+/// The index type is the smallest of `u8`, `u16`, `u32`, `u64` and `u128`
+/// with at least `R::BITS - GEN_BITS` bits, and the generation type is the
+/// smallest of them with at least `GEN_BITS` bits.
 ///
 /// | Key type | Index type | Generation type |
 /// | --- | --- | --- |

@@ -572,9 +572,6 @@ impl<T, C: SparseSecondaryMapConfig<T>, S: BuildHasher> SparseSecondaryMap<T, C,
     #[inline]
     pub fn remove(&mut self, key: MapKey<C>) -> Option<T> {
         let idx = key.idx();
-        // The map checks the generation with `get` before it calls `remove`,
-        // and neither call makes room in the `HashMap`, so removing a key
-        // without a value never allocates.
         if self.slots.get(&idx)?.generation != key.generation() {
             return None;
         }

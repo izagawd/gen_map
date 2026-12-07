@@ -5,8 +5,9 @@ use core::ops::{Deref, DerefMut};
 
 /// A `Slot` wraps a [`ParityUnion`]. A slot holds a value while the
 /// generation of its `ParityUnion` is odd, and it holds no value while that
-/// generation is even. This struct is created to be used on the maps,
-/// to enable things like default implementations in case a storage needs the slot to have it.
+/// generation is even. Every map except a
+/// [`SparseSecondaryMap`](crate::SparseSecondaryMap) keeps its slots as this
+/// type.
 ///
 /// A `Slot` dereferences to its `ParityUnion`.
 ///

@@ -327,14 +327,14 @@ where
 {
     assert_eq!(G::WRAP_ON_OVERFLOW, D::WRAP_ON_OVERFLOW);
     let mut rng = Rng(seed);
-    let mut sparse = GenMap::<u32, G>::default();
+    let mut gen_map = GenMap::<u32, G>::default();
     let mut dense = DenseGenMap::<u32, D>::default();
     // Every key either map has handed out, valid or not.
     let mut known: Vec<MapKey<G>> = Vec::new();
     for (step, value) in (0..steps).zip(1u32..) {
         let context = (seed, step);
         match rng.below(100) {
-            0..=29 => match (sparse.try_insert(value), dense.try_insert(value)) {
+            0..=29 => match (gen_map.try_insert(value), dense.try_insert(value)) {
                 (Ok(a), Ok(b)) => {
                     assert_eq!(a, b, "{context:?}");
                     if !known.contains(&a) {
@@ -348,7 +348,7 @@ where
                 _ => panic!("the maps disagree on an insert at {context:?}"),
             },
             30..=34 => match (
-                sparse.try_insert_with_key(|_| Ok::<_, ()>(value)),
+                gen_map.try_insert_with_key(|_| Ok::<_, ()>(value)),
                 dense.try_insert_with_key(|_| Ok::<_, ()>(value)),
             ) {
                 (Ok(a), Ok(b)) => {
@@ -369,20 +369,20 @@ where
             },
             35..=49 => {
                 if let Some(key) = pick(&known, &mut rng) {
-                    assert_eq!(sparse.remove(key), dense.remove(key), "{context:?}");
+                    assert_eq!(gen_map.remove(key), dense.remove(key), "{context:?}");
                 }
             }
             50..=53 => {
                 if let Some(key) = pick(&known, &mut rng) {
-                    assert_eq!(sparse.retire(key), dense.retire(key), "{context:?}");
+                    assert_eq!(gen_map.retire(key), dense.retire(key), "{context:?}");
                 }
             }
             54..=58 => {
                 if let Some(key) = pick(&known, &mut rng) {
-                    assert_eq!(sparse.detach(key), dense.detach(key), "{context:?}");
+                    assert_eq!(gen_map.detach(key), dense.detach(key), "{context:?}");
                 }
             }
-            59..=62 => match (sparse.try_reserve_key(), dense.try_reserve_key()) {
+            59..=62 => match (gen_map.try_reserve_key(), dense.try_reserve_key()) {
                 (Ok(a), Ok(b)) => {
                     assert_eq!(a, b, "{context:?}");
                     if !known.contains(&a) {
@@ -396,7 +396,7 @@ where
             63..=70 => {
                 if let Some(key) = pick(&known, &mut rng) {
                     assert_eq!(
-                        sparse.attach(key, value),
+                        gen_map.attach(key, value),
                         dense.attach(key, value),
                         "{context:?}"
                     );
@@ -404,13 +404,13 @@ where
             }
             71..=74 => {
                 if let Some(key) = pick(&known, &mut rng) {
-                    assert_eq!(sparse.release(key), dense.release(key), "{context:?}");
+                    assert_eq!(gen_map.release(key), dense.release(key), "{context:?}");
                 }
             }
             75..=82 => match rng.below(5) {
                 0 => {
                     if let Some(key) = pick(&known, &mut rng) {
-                        if let Some(old) = sparse.get_mut(key) {
+                        if let Some(old) = gen_map.get_mut(key) {
                             *old = value;
                         }
                         if let Some(old) = dense.get_mut(key) {
@@ -420,17 +420,17 @@ where
                 }
                 1 => {
                     if let Some(key) =
-                        pick(&known, &mut rng).filter(|key| sparse.contains_key(*key))
+                        pick(&known, &mut rng).filter(|key| gen_map.contains_key(*key))
                     {
-                        sparse[key] = value;
+                        gen_map[key] = value;
                         dense[key] = value;
                     }
                 }
                 2 => {
                     if let Some(key) = pick(&known, &mut rng) {
-                        if let Some(old) = sparse.get_mut(key) {
+                        if let Some(old) = gen_map.get_mut(key) {
                             *old = value;
-                            // SAFETY: the sparse map has a value for `key`, and
+                            // SAFETY: the `GenMap` has a value for `key`, and
                             // `check_gen` confirmed after the last step that
                             // both maps hold the same keys.
                             *unsafe { dense.get_unchecked_mut(key) } = value;
@@ -438,22 +438,22 @@ where
                     }
                 }
                 3 => {
-                    let idx = pick_idx::<G>(sparse.slots_len(), &mut rng);
+                    let idx = pick_idx::<G>(gen_map.slots_len(), &mut rng);
                     let set = |(key, old): (_, &mut u32)| {
                         *old = value;
                         key
                     };
                     assert_eq!(
-                        sparse.get_at_mut(idx).map(set),
+                        gen_map.get_at_mut(idx).map(set),
                         dense.get_at_mut(idx).map(set),
                         "{context:?}"
                     );
                 }
                 _ => {
-                    let idx = pick_idx::<G>(sparse.slots_len(), &mut rng);
-                    if let Some((key, old)) = sparse.get_at_mut(idx) {
+                    let idx = pick_idx::<G>(gen_map.slots_len(), &mut rng);
+                    if let Some((key, old)) = gen_map.get_at_mut(idx) {
                         *old = value;
-                        // SAFETY: the sparse map has a value at `idx`, and
+                        // SAFETY: the `GenMap` has a value at `idx`, and
                         // `check_gen` confirmed after the last step that
                         // both maps hold the same keys.
                         let (dense_key, dense_old) = unsafe { dense.get_at_unchecked_mut(idx) };
@@ -466,7 +466,7 @@ where
                 0 => {
                     if let (Some(a), Some(b)) = (pick(&known, &mut rng), pick(&known, &mut rng)) {
                         match (
-                            sparse.get_disjoint_mut([a, b]),
+                            gen_map.get_disjoint_mut([a, b]),
                             dense.get_disjoint_mut([a, b]),
                         ) {
                             (Ok([x, y]), Ok([p, q])) => {
@@ -480,9 +480,9 @@ where
                 }
                 1 => {
                     if let (Some(a), Some(b)) = (pick(&known, &mut rng), pick(&known, &mut rng)) {
-                        if let Ok([x, y]) = sparse.get_disjoint_mut([a, b]) {
+                        if let Ok([x, y]) = gen_map.get_disjoint_mut([a, b]) {
                             core::mem::swap(x, y);
-                            // SAFETY: the sparse map has a value for both keys
+                            // SAFETY: the `GenMap` has a value for both keys
                             // in different slots, and `check_gen` confirmed
                             // after the last step that both maps hold the same
                             // keys.
@@ -492,10 +492,10 @@ where
                     }
                 }
                 2 => {
-                    let len = sparse.slots_len();
+                    let len = gen_map.slots_len();
                     let indices = [pick_idx::<G>(len, &mut rng), pick_idx::<G>(len, &mut rng)];
                     match (
-                        sparse.get_disjoint_mut_at(indices),
+                        gen_map.get_disjoint_mut_at(indices),
                         dense.get_disjoint_mut_at(indices),
                     ) {
                         (Ok([(a, x), (b, y)]), Ok([(c, p), (d, q)])) => {
@@ -508,11 +508,11 @@ where
                     }
                 }
                 _ => {
-                    let len = sparse.slots_len();
+                    let len = gen_map.slots_len();
                     let indices = [pick_idx::<G>(len, &mut rng), pick_idx::<G>(len, &mut rng)];
-                    if let Ok([(a, x), (b, y)]) = sparse.get_disjoint_mut_at(indices) {
+                    if let Ok([(a, x), (b, y)]) = gen_map.get_disjoint_mut_at(indices) {
                         core::mem::swap(x, y);
-                        // SAFETY: the sparse map has a value at both indices,
+                        // SAFETY: the `GenMap` has a value at both indices,
                         // which differ, and `check_gen` confirmed after the
                         // last step that both maps hold the same keys.
                         let [(c, p), (d, q)] =
@@ -536,38 +536,38 @@ where
                     }
                     keep
                 });
-                for (_, value) in sparse.iter_mut() {
+                for (_, value) in gen_map.iter_mut() {
                     *value = value.wrapping_mul(7);
                 }
                 for key in rejected {
-                    assert!(sparse.remove(key).is_some(), "{context:?}");
+                    assert!(gen_map.remove(key).is_some(), "{context:?}");
                 }
             }
             92..=94 => {
                 // For the same reason, the `GenMap` removes the drained keys in
                 // the order the dense map yields them.
                 for (key, value) in dense.drain() {
-                    assert_eq!(sparse.remove(key), Some(value), "{context:?}");
+                    assert_eq!(gen_map.remove(key), Some(value), "{context:?}");
                 }
-                assert!(sparse.is_empty(), "{context:?}");
+                assert!(gen_map.is_empty(), "{context:?}");
             }
             95..=97 => {
-                sparse.clear();
+                gen_map.clear();
                 dense.clear();
             }
             _ => {
-                sparse.reset();
+                gen_map.reset();
                 dense.reset();
                 // Old keys can match new values after a reset, in both maps
                 // alike, so they stay in `known`.
             }
         }
-        check_gen(&sparse, &dense, &known, context);
+        check_gen(&gen_map, &dense, &known, context);
     }
 }
 
 fn check_gen<G, D>(
-    sparse: &GenMap<u32, G>,
+    gen_map: &GenMap<u32, G>,
     dense: &DenseGenMap<u32, D>,
     known: &[MapKey<G>],
     context: (u64, usize),
@@ -575,15 +575,15 @@ fn check_gen<G, D>(
     G: GenMapConfig<u32, Len = KeepLen> + TestKeys,
     D: DenseGenMapConfig<u32, Key = G::Key>,
 {
-    assert_eq!(sparse.len(), dense.len(), "{context:?}");
-    assert_eq!(sparse.slots_len(), dense.slots_len(), "{context:?}");
-    for position in 0..=sparse.slots_len() {
+    assert_eq!(gen_map.len(), dense.len(), "{context:?}");
+    assert_eq!(gen_map.slots_len(), dense.slots_len(), "{context:?}");
+    for position in 0..=gen_map.slots_len() {
         let idx = MapIdx::<G>::from_usize(position).unwrap();
-        let generation = sparse.generation_at(idx);
+        let generation = gen_map.generation_at(idx);
         assert_eq!(generation, dense.generation_at(idx), "{context:?}");
-        let key = sparse.key_at(idx);
+        let key = gen_map.key_at(idx);
         assert_eq!(key, dense.key_at(idx), "{context:?}");
-        let found = sparse.get_at(idx);
+        let found = gen_map.get_at(idx);
         assert_eq!(found, dense.get_at(idx), "{context:?}");
         if let Some(generation) = generation {
             // SAFETY: the dense map was just found to have a slot at `idx`.
@@ -601,9 +601,9 @@ fn check_gen<G, D>(
         }
     }
     for key in known {
-        assert_eq!(sparse.get(*key), dense.get(*key), "{context:?}");
+        assert_eq!(gen_map.get(*key), dense.get(*key), "{context:?}");
     }
-    let mut expected: Vec<_> = sparse.iter().map(|(key, value)| (key, *value)).collect();
+    let mut expected: Vec<_> = gen_map.iter().map(|(key, value)| (key, *value)).collect();
     let pairs: Vec<_> = dense.iter().map(|(key, value)| (key, *value)).collect();
     let values: Vec<_> = dense.values().copied().collect();
     let keys: Vec<_> = dense.keys().collect();
@@ -642,7 +642,7 @@ where
     DenseSecondaryMap<u32, D>: Default,
 {
     let mut rng = Rng(seed);
-    let mut sparse = SecondaryMap::<u32, S>::default();
+    let mut secondary = SecondaryMap::<u32, S>::default();
     let mut dense = DenseSecondaryMap::<u32, D>::default();
     let mut known: Vec<SplitKey<u8, u8>> = Vec::new();
     for (step, value) in (0..steps).zip(1u32..) {
@@ -663,20 +663,20 @@ where
                     known.push(key);
                 }
                 assert_eq!(
-                    Outcome::from(sparse.try_insert(key, value)),
+                    Outcome::from(secondary.try_insert(key, value)),
                     Outcome::from(dense.try_insert(key, value)),
                     "{context:?}"
                 );
             }
             45..=64 => {
                 if let Some(key) = pick(&known, &mut rng) {
-                    assert_eq!(sparse.remove(key), dense.remove(key), "{context:?}");
+                    assert_eq!(secondary.remove(key), dense.remove(key), "{context:?}");
                 }
             }
             65..=79 => match rng.below(6) {
                 0 => {
                     if let Some(key) = pick(&known, &mut rng) {
-                        if let Some(old) = sparse.get_mut(key) {
+                        if let Some(old) = secondary.get_mut(key) {
                             *old = value;
                         }
                         if let Some(old) = dense.get_mut(key) {
@@ -686,17 +686,17 @@ where
                 }
                 1 => {
                     if let Some(key) =
-                        pick(&known, &mut rng).filter(|key| sparse.contains_key(*key))
+                        pick(&known, &mut rng).filter(|key| secondary.contains_key(*key))
                     {
-                        sparse[key] = value;
+                        secondary[key] = value;
                         dense[key] = value;
                     }
                 }
                 2 => {
                     if let Some(key) = pick(&known, &mut rng) {
-                        if let Some(old) = sparse.get_mut(key) {
+                        if let Some(old) = secondary.get_mut(key) {
                             *old = value;
-                            // SAFETY: the sparse map has a value for `key`,
+                            // SAFETY: the `SecondaryMap` has a value for `key`,
                             // and `check_secondary` confirmed after the last
                             // step that both maps hold the same keys.
                             *unsafe { dense.get_unchecked_mut(key) } = value;
@@ -704,22 +704,22 @@ where
                     }
                 }
                 3 => {
-                    let idx = pick_idx::<S>(sparse.slots_len(), &mut rng);
+                    let idx = pick_idx::<S>(secondary.slots_len(), &mut rng);
                     let set = |(key, old): (_, &mut u32)| {
                         *old = value;
                         key
                     };
                     assert_eq!(
-                        sparse.get_at_mut(idx).map(set),
+                        secondary.get_at_mut(idx).map(set),
                         dense.get_at_mut(idx).map(set),
                         "{context:?}"
                     );
                 }
                 4 => {
-                    let idx = pick_idx::<S>(sparse.slots_len(), &mut rng);
-                    if let Some((key, old)) = sparse.get_at_mut(idx) {
+                    let idx = pick_idx::<S>(secondary.slots_len(), &mut rng);
+                    if let Some((key, old)) = secondary.get_at_mut(idx) {
                         *old = value;
-                        // SAFETY: the sparse map has a value at `idx`, and
+                        // SAFETY: the `SecondaryMap` has a value at `idx`, and
                         // `check_secondary` confirmed after the last step that
                         // both maps hold the same keys.
                         let (dense_key, dense_old) = unsafe { dense.get_at_unchecked_mut(idx) };
@@ -728,7 +728,7 @@ where
                     }
                 }
                 _ => {
-                    for old in sparse.values_mut() {
+                    for old in secondary.values_mut() {
                         *old = old.wrapping_add(value);
                     }
                     for old in dense.values_mut() {
@@ -740,7 +740,7 @@ where
                 0 => {
                     if let (Some(a), Some(b)) = (pick(&known, &mut rng), pick(&known, &mut rng)) {
                         match (
-                            sparse.get_disjoint_mut([a, b]),
+                            secondary.get_disjoint_mut([a, b]),
                             dense.get_disjoint_mut([a, b]),
                         ) {
                             (Ok([x, y]), Ok([p, q])) => {
@@ -754,10 +754,10 @@ where
                 }
                 1 => {
                     if let (Some(a), Some(b)) = (pick(&known, &mut rng), pick(&known, &mut rng)) {
-                        if let Ok([x, y]) = sparse.get_disjoint_mut([a, b]) {
+                        if let Ok([x, y]) = secondary.get_disjoint_mut([a, b]) {
                             core::mem::swap(x, y);
-                            // SAFETY: the sparse map has a value for both keys
-                            // in different slots, and `check_secondary`
+                            // SAFETY: the `SecondaryMap` has a value for both
+                            // keys in different slots, and `check_secondary`
                             // confirmed after the last step that both maps hold
                             // the same keys.
                             let [p, q] = unsafe { dense.get_disjoint_mut_unchecked([a, b]) };
@@ -766,10 +766,10 @@ where
                     }
                 }
                 2 => {
-                    let len = sparse.slots_len();
+                    let len = secondary.slots_len();
                     let indices = [pick_idx::<S>(len, &mut rng), pick_idx::<S>(len, &mut rng)];
                     match (
-                        sparse.get_disjoint_mut_at(indices),
+                        secondary.get_disjoint_mut_at(indices),
                         dense.get_disjoint_mut_at(indices),
                     ) {
                         (Ok([(a, x), (b, y)]), Ok([(c, p), (d, q)])) => {
@@ -782,13 +782,14 @@ where
                     }
                 }
                 _ => {
-                    let len = sparse.slots_len();
+                    let len = secondary.slots_len();
                     let indices = [pick_idx::<S>(len, &mut rng), pick_idx::<S>(len, &mut rng)];
-                    if let Ok([(a, x), (b, y)]) = sparse.get_disjoint_mut_at(indices) {
+                    if let Ok([(a, x), (b, y)]) = secondary.get_disjoint_mut_at(indices) {
                         core::mem::swap(x, y);
-                        // SAFETY: the sparse map has a value at both indices,
-                        // which differ, and `check_secondary` confirmed after
-                        // the last step that both maps hold the same keys.
+                        // SAFETY: the `SecondaryMap` has a value at both
+                        // indices, which differ, and `check_secondary`
+                        // confirmed after the last step that both maps hold the
+                        // same keys.
                         let [(c, p), (d, q)] =
                             unsafe { dense.get_disjoint_mut_at_unchecked(indices) };
                         assert_eq!((a, b), (c, d), "{context:?}");
@@ -797,7 +798,7 @@ where
                 }
             },
             87..=92 => {
-                sparse.retain(|_, value| {
+                secondary.retain(|_, value| {
                     *value = value.wrapping_mul(7);
                     keeps(*value)
                 });
@@ -807,23 +808,23 @@ where
                 });
             }
             93..=95 => {
-                let mut a: Vec<_> = sparse.drain().collect();
+                let mut a: Vec<_> = secondary.drain().collect();
                 let mut b: Vec<_> = dense.drain().collect();
                 a.sort_unstable();
                 b.sort_unstable();
                 assert_eq!(a, b, "{context:?}");
             }
             _ => {
-                sparse.clear();
+                secondary.clear();
                 dense.clear();
             }
         }
-        check_secondary(&sparse, &dense, &known, context);
+        check_secondary(&secondary, &dense, &known, context);
     }
 }
 
 fn check_secondary<S, D>(
-    sparse: &SecondaryMap<u32, S>,
+    secondary: &SecondaryMap<u32, S>,
     dense: &DenseSecondaryMap<u32, D>,
     known: &[SplitKey<u8, u8>],
     context: (u64, usize),
@@ -831,15 +832,15 @@ fn check_secondary<S, D>(
     S: SecondaryMapConfig<u32, Key = SplitKey<u8, u8>, Len = KeepLen>,
     D: DenseSecondaryMapConfig<u32, Key = SplitKey<u8, u8>>,
 {
-    assert_eq!(sparse.len(), dense.len(), "{context:?}");
-    assert_eq!(sparse.slots_len(), dense.slots_len(), "{context:?}");
-    for position in 0..=sparse.slots_len() {
+    assert_eq!(secondary.len(), dense.len(), "{context:?}");
+    assert_eq!(secondary.slots_len(), dense.slots_len(), "{context:?}");
+    for position in 0..=secondary.slots_len() {
         let idx = position as u8;
-        let generation = sparse.generation_at(idx);
+        let generation = secondary.generation_at(idx);
         assert_eq!(generation, dense.generation_at(idx), "{context:?}");
-        let key = sparse.key_at(idx);
+        let key = secondary.key_at(idx);
         assert_eq!(key, dense.key_at(idx), "{context:?}");
-        let found = sparse.get_at(idx);
+        let found = secondary.get_at(idx);
         assert_eq!(found, dense.get_at(idx), "{context:?}");
         if let Some(generation) = generation {
             // SAFETY: the dense map was just found to have a slot at `idx`.
@@ -857,9 +858,9 @@ fn check_secondary<S, D>(
         }
     }
     for key in known {
-        assert_eq!(sparse.get(*key), dense.get(*key), "{context:?}");
+        assert_eq!(secondary.get(*key), dense.get(*key), "{context:?}");
     }
-    let mut expected: Vec<_> = sparse.iter().map(|(key, value)| (key, *value)).collect();
+    let mut expected: Vec<_> = secondary.iter().map(|(key, value)| (key, *value)).collect();
     let mut actual: Vec<_> = dense.iter().map(|(key, value)| (key, *value)).collect();
     expected.sort_unstable();
     actual.sort_unstable();
